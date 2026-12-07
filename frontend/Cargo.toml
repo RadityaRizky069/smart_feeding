@@ -1,0 +1,21 @@
+[package]
+name = "aquasense-frontend"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+aquasense-shared = { path = "../shared" }
+leptos = { version = "0.7", features = ["csr"] }
+leptos_router = "0.7"
+gloo-net = { version = "0.6", features = ["http", "websocket"] }
+gloo-timers = { version = "0.3", features = ["futures"] }
+wasm-bindgen = "0.2"
+wasm-bindgen-futures = "0.4"
+web-sys = { version = "0.3", features = ["Window", "Document", "Element", "HtmlElement", "HtmlCanvasElement", "Event", "CustomEvent", "EventTarget", "KeyboardEvent", "Storage", "Location"] }
+js-sys = "0.3"
+futures = "0.3"
+console_error_panic_hook = "0.1"
+serde = { workspace = true }
+serde_json = { workspace = true }
+chrono = { workspace = true }
+uuid = { workspace = true }

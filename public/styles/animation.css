@@ -1,0 +1,353 @@
+/* ==========================================================
+   AquaSense V6 — Cohesive Motion & Aquatic Cursor Styles
+   Page transitions • Chart draw • Value tick • Droplet cursor
+   Full prefers-reduced-motion & touch-device safety
+   ========================================================== */
+
+/* Smooth route / page transitions */
+.page-transition {
+  animation: pageReveal 340ms var(--ease-enter) both;
+}
+
+@keyframes pageReveal {
+  from {
+    opacity: 0;
+    transform: translateY(8px) scale(0.994);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.hero-enter {
+  animation: heroEnter 460ms var(--ease-enter) both;
+}
+
+@keyframes heroEnter {
+  from {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+/* Modal backdrop & panel transitions */
+@keyframes backdropFade {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+.modal-animate {
+  animation: modalScaleIn 260ms var(--ease-enter) both;
+}
+
+@keyframes modalScaleIn {
+  from {
+    opacity: 0;
+    transform: scale(0.955) translateY(10px);
+  }
+  to {
+    opacity: 1;
+    transform: scale(1) translateY(0);
+  }
+}
+
+/* Toast slide-in */
+.toast-animate {
+  animation: toastSlideIn 280ms var(--ease-enter) both;
+}
+
+@keyframes toastSlideIn {
+  from {
+    opacity: 0;
+    transform: translateX(18px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateX(0) scale(1);
+  }
+}
+
+/* Notification badge pop when unread count changes */
+@keyframes badgePop {
+  0% { transform: scale(0.65); opacity: 0; }
+  70% { transform: scale(1.1); opacity: 1; }
+  100% { transform: scale(1); opacity: 1; }
+}
+
+/* Smooth chart line entrance (clip-path works cleanly for any SVG path length) */
+.chart-line-draw {
+  animation: chartDraw 680ms var(--ease-enter) both;
+}
+
+@keyframes chartDraw {
+  from {
+    clip-path: inset(0 100% 0 0);
+    opacity: 0.45;
+  }
+  to {
+    clip-path: inset(0 0 0 0);
+    opacity: 1;
+  }
+}
+
+/* Subtle luminous tick when real sensor values update */
+.value-tick {
+  animation: valueTick 420ms var(--ease-fluid);
+}
+
+@keyframes valueTick {
+  0% { opacity: 0.65; transform: translateY(2px); }
+  100% { opacity: 1; transform: translateY(0); }
+}
+
+/* Gentle water shimmer loader */
+@keyframes waterShimmer {
+  0% { background-position: 200% 0; }
+  100% { background-position: -200% 0; }
+}
+
+/* Subtle button click water ripple */
+.btn-water-ripple {
+  position: absolute;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.55);
+  background: rgba(255, 255, 255, 0.14);
+  transform: translate(-50%, -50%) scale(0.4);
+  pointer-events: none;
+  animation: btnRippleOut 460ms var(--ease-enter) forwards;
+}
+
+@keyframes btnRippleOut {
+  0% { opacity: 0.85; transform: translate(-50%, -50%) scale(0.4); }
+  100% { opacity: 0; transform: translate(-50%, -50%) scale(6.5); }
+}
+
+/* Gentle live connection pulse */
+.pulse-soft {
+  animation: pulseSoft 2.8s ease-in-out infinite;
+}
+
+@keyframes pulseSoft {
+  0%, 100% { opacity: 1; }
+  50% { opacity: 0.42; }
+}
+
+/* Feeding pellet SVG micro-animation inside Feeding page */
+.aq-pellet {
+  animation: pelletDrop 2.2s ease-in infinite;
+}
+.aq-pellet-2 { animation-delay: 0.35s; }
+.aq-pellet-3 { animation-delay: 0.7s; }
+
+@keyframes pelletDrop {
+  0% { transform: translateY(0); opacity: 0; }
+  15% { opacity: 1; }
+  85% { transform: translateY(58px); opacity: 0.85; }
+  100% { transform: translateY(72px); opacity: 0; }
+}
+
+/* ==========================================================
+   AQUASENSE V6 — Custom Liquid-Glass Water Droplet Cursor
+   Fine-pointer desktop only • Never obscures content
+   ========================================================== */
+html.aq-custom-cursor,
+html.aq-custom-cursor body,
+html.aq-custom-cursor a,
+html.aq-custom-cursor button,
+html.aq-custom-cursor .btn,
+html.aq-custom-cursor .switch,
+html.aq-custom-cursor .aquarium-stage,
+html.aq-custom-cursor .aq-live-canvas {
+  cursor: none !important;
+}
+
+/* Always preserve crisp native text I-beam inside inputs */
+html.aq-custom-cursor input,
+html.aq-custom-cursor textarea,
+html.aq-custom-cursor select {
+  cursor: text !important;
+}
+
+html.aq-custom-cursor select {
+  cursor: pointer !important;
+}
+
+#aq-cursor-root {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  pointer-events: none;
+  opacity: 0;
+  transition: opacity 220ms var(--ease-fluid);
+}
+
+#aq-cursor-root.is-visible {
+  opacity: 1;
+}
+
+#aq-cursor-root[data-state="text"] .aq-cursor-drop,
+#aq-cursor-root[data-state="text"] .aq-cursor-halo {
+  opacity: 0;
+}
+
+/* Main liquid-glass water droplet */
+.aq-cursor-drop {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 15px;
+  height: 15px;
+  border-radius: 50% 50% 50% 42%;
+  background: radial-gradient(circle at 34% 30%, rgba(255, 255, 255, 0.72) 0%, rgba(255, 255, 255, 0.22) 48%, rgba(255, 255, 255, 0.08) 100%);
+  border: 1px solid rgba(255, 255, 255, 0.56);
+  box-shadow:
+    inset 0 1px 1.5px rgba(255, 255, 255, 0.82),
+    0 2px 10px rgba(0, 0, 0, 0.22);
+  will-change: transform;
+  transition: width 200ms var(--ease-fluid), height 200ms var(--ease-fluid), border-color 200ms var(--ease-fluid), opacity 180ms var(--ease-fluid);
+}
+
+/* Tiny bright inner catchlight inside the droplet */
+.aq-cursor-drop::after {
+  content: "";
+  position: absolute;
+  top: 2.5px;
+  left: 3.5px;
+  width: 3.5px;
+  height: 3.5px;
+  border-radius: 50%;
+  background: rgba(255, 255, 255, 0.92);
+}
+
+/* Outer soft liquid halo ring */
+.aq-cursor-halo {
+  position: fixed;
+  top: 0;
+  left: 0;
+  width: 24px;
+  height: 24px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.22);
+  background: rgba(255, 255, 255, 0.02);
+  opacity: 0.42;
+  will-change: transform;
+  transition: width 260ms var(--ease-fluid), height 260ms var(--ease-fluid), opacity 240ms var(--ease-fluid), border-color 240ms var(--ease-fluid), background 240ms var(--ease-fluid);
+}
+
+/* Hover: Buttons -> brighter droplet + gentle liquid ring */
+#aq-cursor-root[data-state="button"] .aq-cursor-drop {
+  width: 17px;
+  height: 17px;
+  border-color: rgba(255, 255, 255, 0.82);
+}
+#aq-cursor-root[data-state="button"] .aq-cursor-halo {
+  width: 34px;
+  height: 34px;
+  opacity: 0.78;
+  border-color: rgba(255, 255, 255, 0.44);
+  background: rgba(255, 255, 255, 0.06);
+}
+
+/* Hover: Links / Navigation -> refined expanding liquid ring */
+#aq-cursor-root[data-state="link"] .aq-cursor-halo {
+  width: 30px;
+  height: 30px;
+  opacity: 0.65;
+  border-color: rgba(255, 255, 255, 0.36);
+}
+
+/* Hover: Aquarium -> subtle aquatic ripple aura */
+#aq-cursor-root[data-state="aquarium"] .aq-cursor-halo {
+  width: 38px;
+  height: 38px;
+  opacity: 0.56;
+  border-color: rgba(220, 245, 242, 0.42);
+  background: radial-gradient(circle, rgba(220, 245, 242, 0.08), transparent 70%);
+}
+
+/* Pressed state */
+#aq-cursor-root.is-pressed .aq-cursor-drop {
+  width: 12px;
+  height: 12px;
+}
+
+/* Light theme cursor contrast */
+html[data-theme="light"] .aq-cursor-drop {
+  background: radial-gradient(circle at 34% 30%, rgba(255, 255, 255, 0.92) 0%, rgba(40, 48, 56, 0.22) 100%);
+  border-color: rgba(20, 24, 30, 0.42);
+}
+html[data-theme="light"] .aq-cursor-halo {
+  border-color: rgba(20, 24, 30, 0.24);
+}
+
+/* Delicate short micro-bubble trail */
+.aq-cursor-bubble {
+  position: fixed;
+  width: 4.5px;
+  height: 4.5px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.46);
+  background: rgba(255, 255, 255, 0.14);
+  opacity: 0;
+  transform: translate(-50%, -50%) scale(0.5);
+  pointer-events: none;
+}
+
+.aq-cursor-bubble.pop {
+  animation: cursorBubbleFade 340ms var(--ease-enter) forwards;
+}
+
+@keyframes cursorBubbleFade {
+  0% { opacity: 0.62; transform: translate(-50%, -50%) scale(1); }
+  100% { opacity: 0; transform: translate(-50%, -14px) scale(0.35); }
+}
+
+/* Subtle click water ripple */
+.aq-cursor-ripple {
+  position: fixed;
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  border: 1px solid rgba(255, 255, 255, 0.56);
+  opacity: 0;
+  transform: translate(-50%, -50%) scale(0.6);
+  pointer-events: none;
+}
+
+.aq-cursor-ripple.expand {
+  animation: cursorRippleOut 420ms var(--ease-enter) forwards;
+}
+
+@keyframes cursorRippleOut {
+  0% { opacity: 0.72; transform: translate(-50%, -50%) scale(0.6); }
+  100% { opacity: 0; transform: translate(-50%, -50%) scale(3.4); }
+}
+
+/* Global Reduced Motion Support */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+  #aq-cursor-root { display: none !important; }
+}
+
+html[data-reduce-motion="true"] *,
+html[data-reduce-motion="true"] *::before,
+html[data-reduce-motion="true"] *::after {
+  animation-duration: 0.01ms !important;
+  animation-iteration-count: 1 !important;
+  transition-duration: 0.01ms !important;
+}
+
+html[data-reduce-motion="true"] #aq-cursor-root {
+  display: none !important;
+}

@@ -1,0 +1,10 @@
+/target
+/dist
+/data
+/.taste-skill
+*.db
+*.db-shm
+*.db-wal
+.env
+.DS_Store
+Thumbs.db

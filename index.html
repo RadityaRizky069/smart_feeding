@@ -1,0 +1,45 @@
+<!DOCTYPE html>
+<html lang="id" data-theme="dark" data-type="software" data-radius="soft" data-motion>
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="page-type" content="software" />
+  <meta name="site-kind" content="software" />
+  <meta name="theme-color" content="#14171a" />
+  <meta name="description" content="AquaSense: monitoring suhu, pH, ketinggian air, pakan otomatis, dan pergantian air akuarium berbasis IoT Rust." />
+  <meta property="og:title" content="AquaSense — Smart Aquarium IoT" />
+  <meta property="og:description" content="Monitoring akuarium real-time, pemberian pakan otomatis, dan pergantian air dengan validasi keselamatan." />
+  <meta property="og:type" content="website" />
+  <meta name="twitter:card" content="summary_large_image" />
+  <title>AquaSense: Smart Aquarium Monitoring & Control</title>
+  <link rel="icon" type="image/svg+xml" href="/assets/favicon.svg" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400..700&family=Geist+Mono:wght@400..500&display=swap" rel="stylesheet" />
+  <link data-trunk rel="copy-dir" href="public/styles" />
+  <link data-trunk rel="copy-dir" href="public/assets" />
+  <link rel="stylesheet" href="/styles/main.css" />
+  <link rel="stylesheet" href="/styles/glass.css" />
+  <link rel="stylesheet" href="/styles/animation.css" />
+  <link rel="stylesheet" href="/styles/responsive.css" />
+  <script defer src="/assets/aquascape-catalog.js"></script>
+  <script defer src="/assets/aquarium-engine.js"></script>
+  <script defer src="/assets/aquatic-cursor.js"></script>
+  <link data-trunk rel="rust" href="frontend/Cargo.toml" data-wasm-opt="0" />
+</head>
+<body>
+  <svg width="0" height="0" style="position:absolute;pointer-events:none;" aria-hidden="true">
+    <defs>
+      <filter id="aq-liquid-refract" x="-5%" y="-5%" width="110%" height="110%">
+        <feTurbulence type="fractalNoise" baseFrequency="0.012 0.018" numOctaves="2" seed="7" result="noise"/>
+        <feDisplacementMap in="SourceGraphic" in2="noise" scale="4" xChannelSelector="R" yChannelSelector="G"/>
+      </filter>
+    </defs>
+  </svg>
+  <div id="app-boot" class="boot-splash">
+    <div class="boot-orb"></div>
+    <div class="boot-brand">AquaSense</div>
+    <div class="boot-sub">Menyiapkan ruang akuarium</div>
+  </div>
+</body>
+</html>

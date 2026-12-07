@@ -1,0 +1,209 @@
+use crate::components::status_badge::StatusBadge;
+use leptos::prelude::*;
+
+/// Visualisasi Smart Aquarium animasi SVG/CSS sebagai focal point dashboard & water management.
+#[component]
+pub fn AquariumVisual(
+    water_level: Signal<f64>,
+    temperature: Signal<f64>,
+    fish_count: Signal<i32>,
+    status_label: Signal<String>,
+    status_variant: Signal<&'static str>,
+    is_simulated: Signal<bool>,
+    #[prop(default = Signal::derive(|| false))] feeding_active: Signal<bool>,
+    #[prop(default = Signal::derive(|| false))] drain_active: Signal<bool>,
+    #[prop(default = Signal::derive(|| false))] fill_active: Signal<bool>,
+) -> impl IntoView {
+    // Konversi water_level (0..100%) menjadi offset Y permukaan air di dalam viewBox 0..270
+    // 100% -> y=26, 0% -> y=245
+    let water_transform = move || {
+        let lvl = water_level.get().clamp(5.0, 100.0);
+        let y = 245.0 - (lvl / 100.0) * 212.0;
+        format!("translate(0, {:.1})", y)
+    };
+
+    view! {
+        <div class="col" style="gap: 14px;">
+            <div class="row-between row-wrap">
+                <div class="row" style="gap: 10px;">
+                    <h3 class="section-title">"Visualisasi Aquarium Real-Time"</h3>
+                    {move || is_simulated.get().then(|| view! {
+                        <StatusBadge variant="sim" label="SIMULASI".to_string() />
+                    })}
+                </div>
+                {move || view! {
+                    <StatusBadge
+                        variant=status_variant.get()
+                        label=status_label.get()
+                        pulse=true
+                    />
+                }}
+            </div>
+
+            <div class="aquarium-stage">
+                <svg class="aquarium-svg" viewBox="0 0 680 270" xmlns="http://www.w3.org/2000/svg" role="img" aria-label="Animasi Aquarium AquaSense">
+                    <defs>
+                        <linearGradient id="aqWaterFill" x1="0" y1="0" x2="0" y2="1">
+                            <stop offset="0%" stop-color="#60DDF5" stop-opacity="0.34"/>
+                            <stop offset="45%" stop-color="#43BFE8" stop-opacity="0.22"/>
+                            <stop offset="100%" stop-color="#0B2D44" stop-opacity="0.72"/>
+                        </linearGradient>
+                        <linearGradient id="aqRayGrad" x1="0" y1="0" x2="0" y2="1">
+                            <stop offset="0%" stop-color="#60DDF5" stop-opacity="0.45"/>
+                            <stop offset="100%" stop-color="#60DDF5" stop-opacity="0"/>
+                        </linearGradient>
+                        <linearGradient id="aqSandGrad" x1="0" y1="0" x2="0" y2="1">
+                            <stop offset="0%" stop-color="#17384E"/>
+                            <stop offset="100%" stop-color="#0A1E2D"/>
+                        </linearGradient>
+                        <linearGradient id="fishCoral" x1="0" y1="0" x2="1" y2="0">
+                            <stop offset="0%" stop-color="#60DDF5"/>
+                            <stop offset="100%" stop-color="#54D6C4"/>
+                        </linearGradient>
+                        <linearGradient id="fishAmber" x1="0" y1="0" x2="1" y2="0">
+                            <stop offset="0%" stop-color="#F6C76B"/>
+                            <stop offset="100%" stop-color="#FF9F7A"/>
+                        </linearGradient>
+                        <clipPath id="tankClip">
+                            <rect x="0" y="0" width="680" height="270" rx="18"/>
+                        </clipPath>
+                    </defs>
+
+                    <g clip-path="url(#tankClip)">
+                        // Top LED rim light glow
+                        <rect x="70" y="0" width="540" height="5" rx="2.5" fill="#60DDF5" opacity="0.75"/>
+
+                        // Volumetric light rays from top
+                        <polygon class="aq-ray" points="140,4 235,4 300,260 100,260" fill="url(#aqRayGrad)"/>
+                        <polygon class="aq-ray aq-ray-2" points="390,4 505,4 580,260 350,260" fill="url(#aqRayGrad)"/>
+
+                        // Dynamic water body & animated waves
+                        <g class="aq-water-group" style=move || format!("transform: translateY({:.1}px);", 245.0 - (water_level.get().clamp(5.0, 100.0) / 100.0) * 212.0)>
+                            <g class="aq-wave-2">
+                                <path d="M-40,10 Q60,-6 160,10 T360,10 T560,10 T760,10 L760,300 L-40,300 Z" fill="#43BFE8" opacity="0.16"/>
+                            </g>
+                            <g class="aq-wave-1">
+                                <path d="M-40,12 Q55,26 150,12 T350,12 T550,12 T760,12 L760,300 L-40,300 Z" fill="url(#aqWaterFill)"/>
+                                <path d="M-40,12 Q55,26 150,12 T350,12 T550,12 T760,12" fill="none" stroke="#60DDF5" stroke-width="2" opacity="0.72"/>
+                            </g>
+                        </g>
+
+                        // Decorative rocks & substrate
+                        <path d="M0,242 Q120,232 250,244 T510,238 T680,244 L680,270 L0,270 Z" fill="url(#aqSandGrad)"/>
+                        <ellipse cx="145" cy="246" rx="46" ry="13" fill="#133146" opacity="0.9"/>
+                        <ellipse cx="525" cy="247" rx="58" ry="15" fill="#133146" opacity="0.85"/>
+
+                        // Swaying aquatic plants
+                        <g class="aq-plant" style="transform-box: fill-box;">
+                            <path d="M88,244 C76,205 98,175 84,138 C98,166 106,200 97,244 Z" fill="#54D6C4" opacity="0.58"/>
+                            <path d="M106,244 C116,204 102,168 118,148 C122,182 122,214 114,244 Z" fill="#65D6A5" opacity="0.5"/>
+                        </g>
+                        <g class="aq-plant aq-plant-2" style="transform-box: fill-box;">
+                            <path d="M565,244 C554,198 576,162 560,126 C578,160 584,196 575,244 Z" fill="#54D6C4" opacity="0.62"/>
+                            <path d="M588,244 C600,206 588,174 604,152 C608,184 604,214 596,244 Z" fill="#65D6A5" opacity="0.48"/>
+                        </g>
+                        <g class="aq-plant aq-plant-3" style="transform-box: fill-box;">
+                            <path d="M322,246 C315,216 330,192 320,168 C332,190 338,216 331,246 Z" fill="#65D6A5" opacity="0.42"/>
+                        </g>
+
+                        // Rising bubbles
+                        <circle class="aq-bubble" cx="118" cy="226" r="4" fill="#60DDF5" opacity="0.55"/>
+                        <circle class="aq-bubble aq-bubble-2" cx="132" cy="232" r="2.6" fill="#F4FAFF" opacity="0.6"/>
+                        <circle class="aq-bubble aq-bubble-3" cx="548" cy="228" r="4.5" fill="#60DDF5" opacity="0.5"/>
+                        <circle class="aq-bubble aq-bubble-4" cx="534" cy="234" r="2.8" fill="#F4FAFF" opacity="0.55"/>
+                        <circle class="aq-bubble aq-bubble-5" cx="342" cy="230" r="3.2" fill="#54D6C4" opacity="0.5"/>
+
+                        // Swimming fish #1 (Cyan Aqua)
+                        <g class="aq-fish-1">
+                            <g transform="translate(150, 128)">
+                                <path d="M0,0 C12,-11 30,-11 40,0 C30,11 12,11 0,0 Z" fill="url(#fishCoral)"/>
+                                <path d="M2,0 L-10,-8 L-7,0 L-10,8 Z" fill="#43BFE8" opacity="0.9"/>
+                                <circle cx="31" cy="-2" r="2.1" fill="#07131F"/>
+                            </g>
+                        </g>
+
+                        // Swimming fish #2 (Warm Coral Amber, swimming left)
+                        <g class="aq-fish-2">
+                            <g transform="translate(500, 166)">
+                                <path d="M0,0 C11,-9 26,-9 35,0 C26,9 11,9 0,0 Z" fill="url(#fishAmber)"/>
+                                <path d="M33,0 L44,-7 L41,0 L44,7 Z" fill="#F6C76B" opacity="0.9"/>
+                                <circle cx="9" cy="-1.8" r="1.9" fill="#07131F"/>
+                            </g>
+                        </g>
+
+                        // Swimming fish #3 (Small Neon Teal)
+                        <g class="aq-fish-3">
+                            <g transform="translate(265, 194)">
+                                <path d="M0,0 C9,-7 22,-7 29,0 C22,7 9,7 0,0 Z" fill="#54D6C4" opacity="0.9"/>
+                                <path d="M1,0 L-8,-6 L-5,0 L-8,6 Z" fill="#60DDF5"/>
+                                <circle cx="22" cy="-1.5" r="1.6" fill="#07131F"/>
+                            </g>
+                        </g>
+
+                        // Feeding pellets animation when feeder is active
+                        {move || feeding_active.get().then(|| view! {
+                            <g>
+                                <rect x="308" y="6" width="64" height="14" rx="7" fill="#0B1D2B" stroke="#60DDF5" stroke-width="1.4"/>
+                                <circle class="aq-pellet" cx="328" cy="24" r="3" fill="#F6C76B"/>
+                                <circle class="aq-pellet aq-pellet-2" cx="340" cy="22" r="2.8" fill="#F6C76B"/>
+                                <circle class="aq-pellet aq-pellet-3" cx="351" cy="25" r="3.2" fill="#FF9F7A"/>
+                                <circle class="aq-pellet aq-pellet-4" cx="334" cy="26" r="2.5" fill="#F6C76B"/>
+                            </g>
+                        })}
+
+                        // Drain pump visual flow indicator
+                        {move || drain_active.get().then(|| view! {
+                            <g>
+                                <path d="M34,218 L34,64 L10,64" fill="none" stroke="#F6C76B" stroke-width="4" stroke-linecap="round" class="flow-dash"/>
+                                <rect x="18" y="210" width="32" height="16" rx="6" fill="#F6C76B" opacity="0.85"/>
+                            </g>
+                        })}
+
+                        // Fill pump visual flow indicator
+                        {move || fill_active.get().then(|| view! {
+                            <g>
+                                <path d="M670,42 L642,42 L642,118" fill="none" stroke="#60DDF5" stroke-width="4" stroke-linecap="round" class="flow-dash"/>
+                                <circle cx="642" cy="126" r="5" fill="#60DDF5" opacity="0.75"/>
+                            </g>
+                        })}
+
+                        // Water level side ruler ticks
+                        <g opacity="0.45" stroke="#9EB5C5" stroke-width="1">
+                            <line x1="658" y1="54" x2="670" y2="54"/>
+                            <line x1="662" y1="108" x2="670" y2="108"/>
+                            <line x1="658" y1="162" x2="670" y2="162"/>
+                            <line x1="662" y1="216" x2="670" y2="216"/>
+                        </g>
+                        // Hidden dynamic binding anchor to keep water_transform used cleanly
+                        <g data-level=water_transform></g>
+                    </g>
+                </svg>
+            </div>
+
+            <div class="aquarium-hud">
+                <div class="aquarium-hud-item">
+                    <div class="text-xs muted">"Status Ekosistem"</div>
+                    <div style="font-weight: 700; margin-top: 2px;">{move || status_label.get()}</div>
+                </div>
+                <div class="aquarium-hud-item">
+                    <div class="text-xs muted">"Ketinggian Air"</div>
+                    <div style="font-weight: 700; color: var(--cyan); margin-top: 2px;">
+                        {move || format!("{:.1}%", water_level.get())}
+                    </div>
+                </div>
+                <div class="aquarium-hud-item">
+                    <div class="text-xs muted">"Suhu Air"</div>
+                    <div style="font-weight: 700; color: var(--teal); margin-top: 2px;">
+                        {move || format!("{:.1} °C", temperature.get())}
+                    </div>
+                </div>
+                <div class="aquarium-hud-item">
+                    <div class="text-xs muted">"Jumlah Ikan"</div>
+                    <div style="font-weight: 700; margin-top: 2px;">
+                        {move || format!("{} ekor", fish_count.get())}
+                    </div>
+                </div>
+            </div>
+        </div>
+    }
+}

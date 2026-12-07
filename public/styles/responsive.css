@@ -1,0 +1,226 @@
+/* ==========================================================
+   AquaSense V6 — Responsive Behavior
+   1440px Desktop • 1024px Laptop • 768px Tablet • 390px Mobile
+   Zero horizontal overflow • Native touch on mobile
+   ========================================================== */
+
+.app-shell,
+.main-viewport,
+.page-container,
+.aquarium-showcase,
+.metric-shelf,
+.glass-card {
+  max-width: 100%;
+  min-width: 0;
+}
+
+@media (max-width: 1200px) {
+  .page-container {
+    padding: 24px 30px 48px;
+  }
+  .topbar {
+    margin: 14px 30px 0;
+  }
+  .grid-hero {
+    grid-template-columns: 1fr;
+  }
+  .grid-4 {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 980px) {
+  .main-viewport {
+    margin-left: 0;
+    width: 100%;
+  }
+
+  .mobile-menu-btn {
+    display: inline-flex;
+  }
+
+  .sidebar {
+    transform: translateX(-115%);
+    top: 12px;
+    left: 12px;
+    bottom: 12px;
+    width: 256px;
+    background: var(--glass-smoke-bg);
+    border-color: var(--glass-smoke-border);
+  }
+
+  .sidebar.open {
+    transform: translateX(0);
+  }
+
+  .sidebar-backdrop.open {
+    display: block;
+  }
+
+  .topbar {
+    margin: 12px 18px 0;
+    padding: 10px 14px;
+    width: calc(100% - 36px);
+  }
+
+  .page-container {
+    padding: 20px 18px 44px;
+    gap: 24px;
+  }
+
+  .metric-cell {
+    padding: 22px 20px;
+  }
+
+  .metric-reading {
+    font-size: 2.2rem;
+  }
+
+  .grid-sensors {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .stepper {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+}
+
+@media (max-width: 680px) {
+  .grid-2,
+  .grid-3,
+  .grid-4,
+  .grid-sensors,
+  .form-grid,
+  .metric-shelf {
+    grid-template-columns: 1fr;
+    gap: 14px;
+  }
+
+  .metric-shelf {
+    gap: 0;
+  }
+
+  .metric-cell {
+    padding: 18px 20px;
+    gap: 8px;
+  }
+
+  .metric-cell + .metric-cell::before {
+    left: 20px;
+    right: 20px;
+    top: 0;
+    bottom: auto;
+    width: auto;
+    height: 1px;
+    background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.10), transparent);
+  }
+
+  .stepper {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+
+  .topbar {
+    margin: 10px 12px 0;
+    width: calc(100% - 24px);
+    padding: 8px 10px;
+    border-radius: 18px;
+    gap: 8px;
+  }
+
+  .topbar-right {
+    gap: 6px;
+  }
+
+  .topbar-hide-mobile {
+    display: none;
+  }
+
+  .topbar .badge {
+    padding: 4px 9px;
+    font-size: 0.75rem;
+  }
+
+  .avatar-pill {
+    padding: 4px;
+    min-width: 42px;
+    justify-content: center;
+  }
+
+  .page-container {
+    padding: 16px 12px 40px;
+    gap: 20px;
+  }
+
+  .page-title {
+    font-size: 1.5rem;
+  }
+
+  .glass-card,
+  .glass-frosted {
+    padding: 20px;
+    border-radius: 22px;
+  }
+
+  .aquarium-stage {
+    aspect-ratio: 16 / 10;
+    min-height: 200px;
+  }
+
+  .timeline-item {
+    flex-direction: column;
+    align-items: flex-start;
+  }
+
+  .studio-dock {
+    padding: 10px 10px 12px;
+    gap: 10px;
+  }
+
+  .studio-toolbar {
+    padding: 8px;
+    gap: 8px;
+    justify-content: flex-start;
+  }
+
+  .studio-divider {
+    display: none;
+  }
+
+  .studio-group-transform {
+    justify-content: flex-start;
+  }
+
+  .studio-selection-pill {
+    width: 100%;
+    max-width: none;
+    padding: 0 2px 2px;
+  }
+
+  .studio-btn {
+    height: 40px;
+    padding: 0 11px;
+  }
+
+  .studio-btn-icon {
+    width: 40px;
+    padding: 0;
+  }
+
+  .studio-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+  }
+}
+
+@media (max-width: 360px) {
+  .topbar-title {
+    font-size: 0.94rem;
+  }
+  .topbar .badge {
+    display: none;
+  }
+  .btn {
+    padding: 0 14px;
+    font-size: 0.875rem;
+  }
+}
