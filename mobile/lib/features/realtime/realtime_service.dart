@@ -24,6 +24,8 @@ class RealtimeService {
   int _backoffMs = 1500;
   DateTime? _lastSensorRx;
   Timer? _staleTimer;
+  WebSocketChannel? _channel;
+  Completer<void>? _wake;
 
   void start() {
     if (_started || _disposed) return;
@@ -39,6 +41,23 @@ class RealtimeService {
     _disposed = true;
     _staleTimer?.cancel();
     _staleTimer = null;
+    _wake?.complete();
+  }
+
+  /// Putuskan koneksi sekarang agar percobaan berikutnya memakai base URL
+  /// baru — dipanggil saat [baseUrlProvider] berubah (lihat realtimeProvider).
+  void forceReconnect() {
+    if (_disposed) return;
+    _backoffMs = 1500;
+    _wake?.complete(); // lewati sisa jeda backoff
+    final ch = _channel;
+    if (ch != null) {
+      try {
+        ch.sink.close();
+      } catch (_) {
+        // sudah tertutup
+      }
+    }
   }
 
   /// Terapkan snapshot GET /api/dashboard sebagai nilai awal state.
@@ -59,6 +78,7 @@ class RealtimeService {
       try {
         final url = AppConfig.wsUrl(_ref.read(baseUrlProvider));
         channel = WebSocketChannel.connect(Uri.parse(url));
+        _channel = channel;
         await channel.ready;
 
         _ref.read(wsConnectedProvider.notifier).state = true;
@@ -80,6 +100,7 @@ class RealtimeService {
           _ref.read(dataStaleProvider.notifier).state = true;
         }
       } finally {
+        _channel = null;
         try {
           await channel?.sink.close();
         } catch (_) {
@@ -88,8 +109,22 @@ class RealtimeService {
       }
 
       if (_disposed) break;
-      await Future<void>.delayed(Duration(milliseconds: _backoffMs));
+      await _backoffDelay(_backoffMs);
       _backoffMs = (_backoffMs * 2).clamp(1500, 8000);
+    }
+  }
+
+  /// Jeda backoff yang bisa dipersingkat [forceReconnect].
+  Future<void> _backoffDelay(int ms) async {
+    final wake = Completer<void>();
+    _wake = wake;
+    try {
+      await Future.any([
+        Future<void>.delayed(Duration(milliseconds: ms)),
+        wake.future,
+      ]);
+    } finally {
+      _wake = null;
     }
   }
 
@@ -235,6 +270,10 @@ class RealtimeService {
 
 final realtimeProvider = Provider<RealtimeService>((ref) {
   final service = RealtimeService(ref);
+  // Base URL berubah (Pengaturan) → sambung ulang ke server baru.
+  ref.listen(baseUrlProvider, (prev, next) {
+    if (prev != next) service.forceReconnect();
+  });
   ref.onDispose(service.dispose);
   return service;
 });

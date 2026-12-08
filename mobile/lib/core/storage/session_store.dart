@@ -13,8 +13,18 @@ class SessionStore {
   static const _kToken = 'aq_auth_token';
   static const _kExpiresAt = 'aq_auth_expires_at';
   static const _kUser = 'aq_auth_user';
+  static const _kBaseUrl = 'aq_base_url';
 
   final SharedPreferences _prefs;
+
+  /// Baca base URL tersimpan — dipakai `main()` sebelum ProviderScope ada.
+  static String? readBaseUrl(SharedPreferences prefs) {
+    final v = prefs.getString(_kBaseUrl);
+    return (v == null || v.isEmpty) ? null : v;
+  }
+
+  /// Simpan base URL pilihan pengguna agar tetap dipakai setelah restart.
+  Future<void> saveBaseUrl(String url) => _prefs.setString(_kBaseUrl, url);
 
   String? get token {
     final t = _prefs.getString(_kToken);
