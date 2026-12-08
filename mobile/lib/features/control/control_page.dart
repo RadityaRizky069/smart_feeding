@@ -10,6 +10,7 @@ import '../../shared/widgets/glass_card.dart';
 import '../../shared/widgets/status_badge.dart';
 import '../dashboard/dashboard_provider.dart';
 import '../realtime/realtime_providers.dart';
+import '../schedules/schedules_page.dart';
 
 /// Kontrol — aksi feeder & pergantian air (POST sesuai api.rs).
 class ControlPage extends ConsumerStatefulWidget {
@@ -189,7 +190,21 @@ class _ControlPageState extends ConsumerState<ControlPage> {
     return ListView(
       padding: const EdgeInsets.fromLTRB(16, 8, 16, 96),
       children: [
-        Text('Kontrol', style: theme.textTheme.headlineSmall),
+        Row(
+          mainAxisAlignment: MainAxisAlignment.spaceBetween,
+          children: [
+            Text('Kontrol', style: theme.textTheme.headlineSmall),
+            AppButton(
+              label: 'Jadwal',
+              icon: Icons.calendar_month_outlined,
+              variant: AppButtonVariant.ghost,
+              small: true,
+              onPressed: () => Navigator.of(context).push(
+                MaterialPageRoute<void>(builder: (_) => const SchedulesPage()),
+              ),
+            ),
+          ],
+        ),
         const SizedBox(height: 16),
 
         // ── Pemberian pakan ──

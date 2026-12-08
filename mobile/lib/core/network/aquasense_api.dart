@@ -83,6 +83,64 @@ class AquasenseApi {
         await _c.post('/api/feeding/toggle', body: {'enabled': enabled}),
       );
 
+  Future<void> createFeedingSchedule({
+    required String label,
+    required String timeHhmm,
+    required List<String> days,
+    required String portionSize,
+    required double portionGrams,
+    bool enabled = true,
+  }) => _c.post(
+    '/api/feeding/schedules',
+    body: _feedingScheduleBody(
+      label: label,
+      timeHhmm: timeHhmm,
+      days: days,
+      portionSize: portionSize,
+      portionGrams: portionGrams,
+      enabled: enabled,
+    ),
+  );
+
+  Future<void> updateFeedingSchedule(
+    String id, {
+    required String label,
+    required String timeHhmm,
+    required List<String> days,
+    required String portionSize,
+    required double portionGrams,
+    bool enabled = true,
+  }) => _c.put(
+    '/api/feeding/schedules/$id',
+    body: _feedingScheduleBody(
+      label: label,
+      timeHhmm: timeHhmm,
+      days: days,
+      portionSize: portionSize,
+      portionGrams: portionGrams,
+      enabled: enabled,
+    ),
+  );
+
+  Future<void> deleteFeedingSchedule(String id) =>
+      _c.delete('/api/feeding/schedules/$id');
+
+  Map<String, dynamic> _feedingScheduleBody({
+    required String label,
+    required String timeHhmm,
+    required List<String> days,
+    required String portionSize,
+    required double portionGrams,
+    required bool enabled,
+  }) => {
+    'label': label,
+    'time_hhmm': timeHhmm,
+    'days': days,
+    'portion_size': portionSize,
+    'portion_grams': portionGrams,
+    'enabled': enabled,
+  };
+
   // ── Pergantian air ─────────────────────────────────────
 
   Future<WaterChangeLiveStatus> waterChangeStatus() async =>
@@ -117,6 +175,64 @@ class AquasenseApi {
       WaterChangeLiveStatus.fromJson(
         await _c.post('/api/water-change/toggle', body: {'enabled': enabled}),
       );
+
+  Future<void> createWaterChangeSchedule({
+    required String label,
+    required String timeHhmm,
+    required List<String> days,
+    required double targetChangePercent,
+    required double targetLevelPercent,
+    bool enabled = true,
+  }) => _c.post(
+    '/api/water-change/schedules',
+    body: _waterScheduleBody(
+      label: label,
+      timeHhmm: timeHhmm,
+      days: days,
+      targetChangePercent: targetChangePercent,
+      targetLevelPercent: targetLevelPercent,
+      enabled: enabled,
+    ),
+  );
+
+  Future<void> updateWaterChangeSchedule(
+    String id, {
+    required String label,
+    required String timeHhmm,
+    required List<String> days,
+    required double targetChangePercent,
+    required double targetLevelPercent,
+    bool enabled = true,
+  }) => _c.put(
+    '/api/water-change/schedules/$id',
+    body: _waterScheduleBody(
+      label: label,
+      timeHhmm: timeHhmm,
+      days: days,
+      targetChangePercent: targetChangePercent,
+      targetLevelPercent: targetLevelPercent,
+      enabled: enabled,
+    ),
+  );
+
+  Future<void> deleteWaterChangeSchedule(String id) =>
+      _c.delete('/api/water-change/schedules/$id');
+
+  Map<String, dynamic> _waterScheduleBody({
+    required String label,
+    required String timeHhmm,
+    required List<String> days,
+    required double targetChangePercent,
+    required double targetLevelPercent,
+    required bool enabled,
+  }) => {
+    'label': label,
+    'time_hhmm': timeHhmm,
+    'days': days,
+    'target_change_percent': targetChangePercent,
+    'target_level_percent': targetLevelPercent,
+    'enabled': enabled,
+  };
 
   // ── Log, notifikasi, pengaturan ────────────────────────
 
