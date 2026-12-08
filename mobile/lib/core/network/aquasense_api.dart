@@ -1,0 +1,154 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../models/auth.dart';
+import '../../models/dashboard.dart';
+import '../../models/device.dart';
+import '../../models/feeding.dart';
+import '../../models/notification.dart';
+import '../../models/sensor.dart';
+import '../../models/settings.dart';
+import '../../models/water_change.dart';
+import 'api_client.dart';
+
+/// Permukaan endpoint REST — port dari fungsi-fungsi di
+/// frontend/src/api.rs. Hanya [ApiClient] yang menyentuh jaringan.
+class AquasenseApi {
+  AquasenseApi(this._c);
+
+  final ApiClient _c;
+
+  // ── Auth ───────────────────────────────────────────────
+
+  Future<AuthStatus> authStatus() async =>
+      AuthStatus.fromJson(await _c.get('/api/auth/status'));
+
+  Future<LoginResponse> login(String username, String password) async =>
+      LoginResponse.fromJson(
+        await _c.post(
+          '/api/auth/login',
+          body: {'username': username, 'password': password},
+        ),
+      );
+
+  Future<LoginResponse> demoLogin() async =>
+      LoginResponse.fromJson(await _c.post('/api/auth/demo'));
+
+  Future<void> logout() => _c.post('/api/auth/logout');
+
+  // ── Dashboard & sensor ─────────────────────────────────
+
+  Future<DashboardResponse> dashboard() async =>
+      DashboardResponse.fromJson(await _c.get('/api/dashboard'));
+
+  Future<SensorHistoryResponse> sensorHistory(String period) async =>
+      SensorHistoryResponse.fromJson(
+        await _c.get('/api/sensors/history', query: {'period': period}),
+      );
+
+  Future<HealthResponse> health() async =>
+      HealthResponse.fromJson(await _c.get('/api/health'));
+
+  // ── Perangkat ──────────────────────────────────────────
+
+  Future<DevicesResponse> devices() async =>
+      DevicesResponse.fromJson(await _c.get('/api/devices'));
+
+  // ── Pemberian pakan ────────────────────────────────────
+
+  Future<FeedingStatusResponse> feedingStatus() async =>
+      FeedingStatusResponse.fromJson(await _c.get('/api/feeding/status'));
+
+  Future<List<FeedingSchedule>> feedingSchedules() async {
+    final list = await _c.getList('/api/feeding/schedules');
+    return list.map(FeedingSchedule.fromJson).toList();
+  }
+
+  Future<CommandResponse> manualFeed({
+    required String commandId,
+    required String portionSize,
+    required double portionGrams,
+  }) async => CommandResponse.fromJson(
+    await _c.post(
+      '/api/feeding/manual',
+      body: {
+        'command_id': commandId,
+        'portion_size': portionSize,
+        'portion_grams': portionGrams,
+      },
+    ),
+  );
+
+  Future<FeedingStatusResponse> toggleFeedingAuto(bool enabled) async =>
+      FeedingStatusResponse.fromJson(
+        await _c.post('/api/feeding/toggle', body: {'enabled': enabled}),
+      );
+
+  // ── Pergantian air ─────────────────────────────────────
+
+  Future<WaterChangeLiveStatus> waterChangeStatus() async =>
+      WaterChangeLiveStatus.fromJson(await _c.get('/api/water-change/status'));
+
+  Future<List<WaterChangeSchedule>> waterChangeSchedules() async {
+    final list = await _c.getList('/api/water-change/schedules');
+    return list.map(WaterChangeSchedule.fromJson).toList();
+  }
+
+  Future<CommandResponse> startWaterChange({
+    required String commandId,
+    double? targetChangePercent,
+    double? targetLevel,
+  }) async => CommandResponse.fromJson(
+    await _c.post(
+      '/api/water-change/start',
+      body: {
+        'command_id': commandId,
+        'target_change_percent': targetChangePercent,
+        'target_level': targetLevel,
+      },
+    ),
+  );
+
+  Future<CommandResponse> stopWaterChange({String? reason}) async =>
+      CommandResponse.fromJson(
+        await _c.post('/api/water-change/stop', body: {'reason': reason}),
+      );
+
+  Future<WaterChangeLiveStatus> toggleWaterChangeAuto(bool enabled) async =>
+      WaterChangeLiveStatus.fromJson(
+        await _c.post('/api/water-change/toggle', body: {'enabled': enabled}),
+      );
+
+  // ── Log, notifikasi, pengaturan ────────────────────────
+
+  Future<List<ActivityLogItem>> logs({
+    String category = 'all',
+    String status = 'all',
+    String date = '',
+  }) async {
+    final list = await _c.getList(
+      '/api/logs',
+      query: {
+        if (category.isNotEmpty && category != 'all') 'category': category,
+        if (status.isNotEmpty && status != 'all') 'status': status,
+        if (date.isNotEmpty) 'date': date,
+      },
+    );
+    return list.map(ActivityLogItem.fromJson).toList();
+  }
+
+  Future<NotificationsResponse> notifications() async =>
+      NotificationsResponse.fromJson(await _c.get('/api/notifications'));
+
+  Future<void> markNotificationRead(String id) =>
+      _c.put('/api/notifications/$id/read');
+
+  Future<void> markAllNotificationsRead() =>
+      _c.put('/api/notifications/read-all');
+
+  Future<SystemSettings> settings() async =>
+      SystemSettings.fromJson(await _c.get('/api/settings'));
+}
+
+final aquasenseApiProvider = Provider<AquasenseApi>(
+  (ref) => AquasenseApi(ref.watch(apiClientProvider)),
+);
