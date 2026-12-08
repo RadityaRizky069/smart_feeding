@@ -5,6 +5,7 @@ import '../../models/enums.dart';
 import '../../models/feeding.dart';
 import '../../shared/widgets/glass_card.dart';
 import '../../shared/widgets/status_badge.dart';
+import '../notifications/notifications_page.dart';
 import '../realtime/realtime_providers.dart';
 import 'dashboard_provider.dart';
 
@@ -44,10 +45,19 @@ class DashboardPage extends ConsumerWidget {
             Text('Beranda', style: theme.textTheme.headlineSmall),
             Row(
               children: [
-                if (unread > 0) ...[
-                  StatusBadge(label: '$unread BARU', tone: StatusTone.warning),
-                  const SizedBox(width: 8),
-                ],
+                IconButton(
+                  onPressed: () => Navigator.of(context).push(
+                    MaterialPageRoute<void>(
+                      builder: (_) => const NotificationsPage(),
+                    ),
+                  ),
+                  icon: Badge(
+                    isLabelVisible: unread > 0,
+                    label: Text('$unread'),
+                    child: const Icon(Icons.notifications_outlined),
+                  ),
+                ),
+                const SizedBox(width: 4),
                 if (!connected)
                   const StatusBadge(label: 'OFFLINE', tone: StatusTone.danger)
                 else if (stale)
