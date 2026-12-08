@@ -1,25 +1,28 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
 import '../../core/theme/app_tokens.dart';
 import '../../shared/widgets/app_background.dart';
 import '../../shared/widgets/app_button.dart';
 import '../../shared/widgets/glass_card.dart';
-import '../shell/app_shell.dart';
+import 'auth_controller.dart';
 
-/// Layar masuk — Fase 2 akan menyambungkan ke POST /api/auth/login
-/// dan POST /api/auth/demo; untuk sekarang tombol langsung masuk shell
-/// agar alur navigasi bisa diuji.
-class LoginPage extends StatefulWidget {
+/// Layar masuk — menyambung ke POST /api/auth/login dan
+/// POST /api/auth/demo. RootGate otomatis berpindah ke shell
+/// setelah authStatusProvider berhasil.
+class LoginPage extends ConsumerStatefulWidget {
   const LoginPage({super.key});
 
   @override
-  State<LoginPage> createState() => _LoginPageState();
+  ConsumerState<LoginPage> createState() => _LoginPageState();
 }
 
-class _LoginPageState extends State<LoginPage> {
+class _LoginPageState extends ConsumerState<LoginPage> {
   final _usernameController = TextEditingController();
   final _passwordController = TextEditingController();
   bool _obscure = true;
+  bool _loading = false;
+  String? _error;
 
   @override
   void dispose() {
@@ -28,10 +31,30 @@ class _LoginPageState extends State<LoginPage> {
     super.dispose();
   }
 
-  void _enterApp() {
-    Navigator.of(context).pushReplacement(
-      MaterialPageRoute<void>(builder: (_) => const AppShell()),
+  Future<void> _run(Future<String?> Function() action) async {
+    if (_loading) return;
+    setState(() {
+      _loading = true;
+      _error = null;
+    });
+    final error = await action();
+    if (!mounted) return;
+    setState(() {
+      _loading = false;
+      _error = error;
+    });
+  }
+
+  void _signIn() {
+    _run(
+      () => ref
+          .read(authControllerProvider)
+          .signIn(_usernameController.text.trim(), _passwordController.text),
     );
+  }
+
+  void _signInDemo() {
+    _run(() => ref.read(authControllerProvider).signInDemo());
   }
 
   @override
@@ -90,6 +113,7 @@ class _LoginPageState extends State<LoginPage> {
                             controller: _passwordController,
                             obscureText: _obscure,
                             autofillHints: const [AutofillHints.password],
+                            onSubmitted: (_) => _signIn(),
                             decoration: InputDecoration(
                               labelText: 'Kata sandi',
                               suffixIcon: IconButton(
@@ -104,26 +128,35 @@ class _LoginPageState extends State<LoginPage> {
                               ),
                             ),
                           ),
+                          if (_error != null) ...[
+                            const SizedBox(height: 12),
+                            Text(
+                              _error!,
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                color: theme.colorScheme.error,
+                              ),
+                            ),
+                          ],
                           const SizedBox(height: 20),
                           AppButton(
-                            label: 'Masuk',
+                            label: _loading ? 'Memproses…' : 'Masuk',
                             variant: AppButtonVariant.primary,
                             expand: true,
-                            onPressed: _enterApp,
+                            onPressed: _loading ? null : _signIn,
                           ),
                           const SizedBox(height: 8),
                           AppButton(
                             label: 'Masuk Cepat (Mode Demo)',
                             variant: AppButtonVariant.ghost,
                             expand: true,
-                            onPressed: _enterApp,
+                            onPressed: _loading ? null : _signInDemo,
                           ),
                         ],
                       ),
                     ),
                     const SizedBox(height: 16),
                     Text(
-                      'Fase 2: autentikasi menyambung ke backend',
+                      'Belum punya akun? Gunakan Mode Demo',
                       textAlign: TextAlign.center,
                       style: theme.textTheme.labelSmall,
                     ),

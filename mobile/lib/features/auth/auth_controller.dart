@@ -1,0 +1,57 @@
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../core/network/api_client.dart';
+import '../../core/network/aquasense_api.dart';
+import '../../core/storage/session_store.dart';
+import '../../models/auth.dart';
+
+/// Status autentikasi: null = belum login, error = token tidak berlaku /
+/// server terjangkau. Dipakai RootGate memilih layar.
+final authStatusProvider = FutureProvider<AuthStatus?>((ref) async {
+  final session = ref.watch(sessionStoreProvider);
+  if (!session.isLoggedIn) return null;
+  return ref.read(aquasenseApiProvider).authStatus();
+});
+
+/// Aksi auth — meniru login()/demo_login()/logout() di api.rs.
+class AuthController {
+  AuthController(this._ref);
+
+  final Ref _ref;
+
+  /// Login manual; mengembalikan pesan error, atau null jika sukses.
+  Future<String?> signIn(String username, String password) =>
+      _run(() => _ref.read(aquasenseApiProvider).login(username, password));
+
+  /// Login mode demo (`POST /api/auth/demo`).
+  Future<String?> signInDemo() =>
+      _run(() => _ref.read(aquasenseApiProvider).demoLogin());
+
+  Future<String?> _run(Future<LoginResponse> Function() action) async {
+    try {
+      final response = await action();
+      await _ref.read(sessionStoreProvider).save(response);
+      // RootGate memantau provider ini → otomatis masuk ke shell.
+      _ref.invalidate(authStatusProvider);
+      return null;
+    } on ApiFailure catch (e) {
+      return e.message;
+    } catch (e) {
+      return 'Terjadi kesalahan: $e';
+    }
+  }
+
+  Future<void> signOut() async {
+    try {
+      await _ref.read(aquasenseApiProvider).logout();
+    } catch (_) {
+      // token mungkin sudah kedaluwarsa — tetap bersihkan sesi lokal
+    }
+    await _ref.read(sessionStoreProvider).clear();
+    _ref.invalidate(authStatusProvider);
+  }
+}
+
+final authControllerProvider = Provider<AuthController>(
+  (ref) => AuthController(ref),
+);
