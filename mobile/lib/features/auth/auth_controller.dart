@@ -1,3 +1,4 @@
+import 'package:flutter/foundation.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../core/network/api_client.dart';
@@ -10,7 +11,9 @@ import '../../models/auth.dart';
 final authStatusProvider = FutureProvider<AuthStatus?>((ref) async {
   final session = ref.watch(sessionStoreProvider);
   if (!session.isLoggedIn) return null;
-  return ref.read(aquasenseApiProvider).authStatus();
+  final status = await ref.read(aquasenseApiProvider).authStatus();
+  debugPrint('[auth] status: authenticated=${status.authenticated}');
+  return status;
 });
 
 /// Aksi auth — meniru login()/demo_login()/logout() di api.rs.
@@ -30,13 +33,16 @@ class AuthController {
   Future<String?> _run(Future<LoginResponse> Function() action) async {
     try {
       final response = await action();
+      debugPrint('[auth] login sukses user=${response.user.username}');
       await _ref.read(sessionStoreProvider).save(response);
       // RootGate memantau provider ini → otomatis masuk ke shell.
       _ref.invalidate(authStatusProvider);
       return null;
     } on ApiFailure catch (e) {
+      debugPrint('[auth] login gagal: ${e.message} (HTTP ${e.statusCode})');
       return e.message;
     } catch (e) {
+      debugPrint('[auth] login error tak terduga: $e');
       return 'Terjadi kesalahan: $e';
     }
   }

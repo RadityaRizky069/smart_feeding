@@ -263,7 +263,7 @@ class _ControlPageState extends ConsumerState<ControlPage> {
                 children: [
                   Text('Ganti Air', style: theme.textTheme.titleMedium),
                   StatusBadge(
-                    label: wc?.state.wire ?? 'IDLE',
+                    label: wc?.state.label ?? 'Siaga (IDLE)',
                     tone: switch (wc?.state) {
                       null => StatusTone.neutral,
                       WaterChangeState.completed => StatusTone.success,
