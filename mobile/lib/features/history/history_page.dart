@@ -7,7 +7,18 @@ import '../../shared/widgets/glass_card.dart';
 import '../../shared/widgets/status_badge.dart';
 import 'logs_provider.dart';
 
-/// Riwayat — log aktivitas dari GET /api/logs dengan tarik-muat-ulang.
+/// Label pil filter kategori — kunci = nilai `category` di backend.
+const _kLogCategories = <String, String>{
+  'all': 'Semua',
+  'feeding': 'Pakan',
+  'water_change': 'Ganti Air',
+  'sensor_alert': 'Sensor',
+  'device_status': 'Perangkat',
+  'system': 'Sistem',
+};
+
+/// Riwayat — log aktivitas dari GET /api/logs dengan filter kategori
+/// dan tarik-muat-ulang.
 class HistoryPage extends ConsumerWidget {
   const HistoryPage({super.key});
 
@@ -15,6 +26,7 @@ class HistoryPage extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
     final logs = ref.watch(logsProvider);
+    final filter = ref.watch(logCategoryFilterProvider);
 
     return Column(
       crossAxisAlignment: CrossAxisAlignment.start,
@@ -22,6 +34,30 @@ class HistoryPage extends ConsumerWidget {
         Padding(
           padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
           child: Text('Riwayat', style: theme.textTheme.headlineSmall),
+        ),
+        // ── Filter kategori ──
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 10, 16, 0),
+          child: SizedBox(
+            height: 36,
+            child: ListView(
+              scrollDirection: Axis.horizontal,
+              children: [
+                for (final entry in _kLogCategories.entries)
+                  Padding(
+                    padding: const EdgeInsets.only(right: 8),
+                    child: ChoiceChip(
+                      label: Text(entry.value),
+                      selected: filter == entry.key,
+                      onSelected: (_) =>
+                          ref.read(logCategoryFilterProvider.notifier).state =
+                              entry.key,
+                      visualDensity: VisualDensity.compact,
+                    ),
+                  ),
+              ],
+            ),
+          ),
         ),
         Expanded(
           child: RefreshIndicator(
