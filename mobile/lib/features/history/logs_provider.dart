@@ -4,14 +4,18 @@ import '../../core/network/aquasense_api.dart';
 import '../../models/notification.dart';
 import '../realtime/realtime_providers.dart';
 
-/// Filter kategori log aktif ('all' = semua) — dipilih lewat pil di Riwayat.
+/// Filter kategori log aktif ('all' = semua).
 final logCategoryFilterProvider = StateProvider<String>((_) => 'all');
 
-/// Daftar log aktivitas — diambil ulang saat ada event WS yang
-/// menandai proses selesai ([dashboardRefreshTickProvider])
-/// atau saat filter kategori berubah.
+/// Filter status log aktif ('all' = semua).
+final logStatusFilterProvider = StateProvider<String>((_) => 'all');
+
+/// Daftar log aktivitas — diambil ulang saat proses selesai atau filter berubah.
 final logsProvider = FutureProvider<List<ActivityLogItem>>((ref) {
   ref.watch(dashboardRefreshTickProvider);
   final category = ref.watch(logCategoryFilterProvider);
-  return ref.read(aquasenseApiProvider).logs(category: category);
+  final status = ref.watch(logStatusFilterProvider);
+  return ref
+      .read(aquasenseApiProvider)
+      .logs(category: category, status: status);
 });

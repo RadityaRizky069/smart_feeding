@@ -7,15 +7,16 @@ DateTime? dt(dynamic v) => v is String ? DateTime.tryParse(v) : null;
 double? dbl(dynamic v) =>
     v is num ? v.toDouble() : (v is String ? double.tryParse(v) : null);
 
-double dbl0(dynamic v) => dbl(v) ?? 0;
+double dbl0(dynamic v, [double fallback = 0]) => dbl(v) ?? fallback;
 
 int? intOrNull(dynamic v) => v is num ? v.toInt() : null;
 
-int int0(dynamic v) => intOrNull(v) ?? 0;
+int int0(dynamic v, [int fallback = 0]) => intOrNull(v) ?? fallback;
 
 bool bool0(dynamic v) => v == true;
 
-String str0(dynamic v) => v is String ? v : '';
+String str0(dynamic v, [String fallback = '']) =>
+    (v is String && v.isNotEmpty) ? v : fallback;
 
 String? strOrNull(dynamic v) => v is String ? v : null;
 

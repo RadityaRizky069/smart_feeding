@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:material_ui/material_ui.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
 import '../../core/config/app_config.dart';
@@ -65,9 +66,17 @@ class RealtimeService {
     if (_disposed) return;
     _set(latestSensorProvider, dash.latestSensor);
     _set(deviceProvider, dash.device);
+    _set(settingsProvider, dash.settings);
     _set(feedingProvider, dash.feeding);
     _set(waterChangeProvider, dash.waterChange);
     _ref.read(unreadCountProvider.notifier).state = dash.unreadNotifications;
+    _ref.read(themeModeProvider.notifier).state =
+        dash.settings.theme == 'light' ? ThemeMode.light : ThemeMode.dark;
+    _ref.read(reduceMotionProvider.notifier).state = dash.settings.reduceMotion;
+    if (dash.latestSensor != null) {
+      _lastSensorRx = DateTime.now();
+      _ref.read(dataStaleProvider.notifier).state = false;
+    }
   }
 
   // ── Koneksi ────────────────────────────────────────────

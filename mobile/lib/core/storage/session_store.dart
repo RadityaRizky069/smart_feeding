@@ -14,6 +14,8 @@ class SessionStore {
   static const _kExpiresAt = 'aq_auth_expires_at';
   static const _kUser = 'aq_auth_user';
   static const _kBaseUrl = 'aq_base_url';
+  static const _kTheme = 'aq_theme';
+  static const _kReduceMotion = 'aq_reduce_motion';
 
   final SharedPreferences _prefs;
 
@@ -23,8 +25,19 @@ class SessionStore {
     return (v == null || v.isEmpty) ? null : v;
   }
 
+  static String readTheme(SharedPreferences prefs) =>
+      prefs.getString(_kTheme) ?? 'dark';
+
+  static bool readReduceMotion(SharedPreferences prefs) =>
+      prefs.getBool(_kReduceMotion) ?? false;
+
   /// Simpan base URL pilihan pengguna agar tetap dipakai setelah restart.
   Future<void> saveBaseUrl(String url) => _prefs.setString(_kBaseUrl, url);
+
+  Future<void> saveTheme(String theme) => _prefs.setString(_kTheme, theme);
+
+  Future<void> saveReduceMotion(bool reduce) =>
+      _prefs.setBool(_kReduceMotion, reduce);
 
   String? get token {
     final t = _prefs.getString(_kToken);

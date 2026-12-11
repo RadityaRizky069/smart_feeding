@@ -5,6 +5,8 @@ import '../../core/network/api_client.dart';
 import '../../core/network/aquasense_api.dart';
 import '../../core/utils/time_fmt.dart';
 import '../../models/notification.dart';
+import '../../shared/widgets/app_background.dart';
+import '../../shared/widgets/app_button.dart';
 import '../../shared/widgets/glass_card.dart';
 import '../../shared/widgets/status_badge.dart';
 import '../realtime/realtime_providers.dart';
@@ -14,8 +16,7 @@ final notificationsProvider = FutureProvider<NotificationsResponse>(
   (ref) => ref.read(aquasenseApiProvider).notifications(),
 );
 
-/// Notifikasi — push dari lencana "BARU" di Beranda.
-/// Ketuk item untuk menandai sudah dibaca; aksi "Tandai semua" di AppBar.
+/// Notifications — bergaya Neutral Liquid Glass 1:1 dengan web.
 class NotificationsPage extends ConsumerStatefulWidget {
   const NotificationsPage({super.key});
 
@@ -24,16 +25,12 @@ class NotificationsPage extends ConsumerStatefulWidget {
 }
 
 class _NotificationsPageState extends ConsumerState<NotificationsPage> {
-  void _snack(String message, {bool error = false}) {
-    if (!mounted) return;
-    ScaffoldMessenger.of(context)
-      ..clearSnackBars()
-      ..showSnackBar(
-        SnackBar(
-          content: Text(message),
-          backgroundColor: error ? const Color(0xCCB91C1C) : null,
-        ),
-      );
+  void _toast(ToastKind kind, String title, String body) {
+    ref.read(toastProvider.notifier).state = AppToast(
+      kind: kind,
+      title: title,
+      body: body,
+    );
   }
 
   Future<void> _markRead(NotificationItem item) async {
@@ -41,12 +38,11 @@ class _NotificationsPageState extends ConsumerState<NotificationsPage> {
     try {
       await ref.read(aquasenseApiProvider).markNotificationRead(item.id);
       final unread = ref.read(unreadCountProvider);
-      ref.read(unreadCountProvider.notifier).state = unread > 0
-          ? unread - 1
-          : 0;
+      ref.read(unreadCountProvider.notifier).state =
+          unread > 0 ? unread - 1 : 0;
       ref.invalidate(notificationsProvider);
     } on ApiFailure catch (e) {
-      _snack(e.message, error: true);
+      _toast(ToastKind.danger, 'Gagal', e.message);
     }
   }
 
@@ -55,8 +51,13 @@ class _NotificationsPageState extends ConsumerState<NotificationsPage> {
       await ref.read(aquasenseApiProvider).markAllNotificationsRead();
       ref.read(unreadCountProvider.notifier).state = 0;
       ref.invalidate(notificationsProvider);
+      _toast(
+        ToastKind.success,
+        'Notifikasi',
+        'Semua notifikasi ditandai sudah dibaca.',
+      );
     } on ApiFailure catch (e) {
-      _snack(e.message, error: true);
+      _toast(ToastKind.danger, 'Gagal', e.message);
     }
   }
 
@@ -66,7 +67,6 @@ class _NotificationsPageState extends ConsumerState<NotificationsPage> {
     final async = ref.watch(notificationsProvider);
     final unread = ref.watch(unreadCountProvider);
 
-    // Sinkronkan hitungan badge dengan hasil server setiap fetch selesai.
     ref.listen(notificationsProvider, (prev, next) {
       final resp = next.valueOrNull;
       if (resp != null) {
@@ -75,59 +75,97 @@ class _NotificationsPageState extends ConsumerState<NotificationsPage> {
     });
 
     return Scaffold(
-      appBar: AppBar(
-        title: const Text('Notifikasi'),
-        actions: [
-          if (unread > 0)
-            TextButton(onPressed: _markAll, child: const Text('Tandai semua')),
-        ],
-      ),
-      body: async.when(
-        loading: () => const Center(child: CircularProgressIndicator()),
-        error: (e, _) => ListView(
-          padding: const EdgeInsets.all(16),
-          children: [GlassCard(child: Text('Gagal memuat notifikasi: $e'))],
-        ),
-        data: (resp) {
-          if (resp.items.isEmpty) {
-            return ListView(
-              padding: const EdgeInsets.all(16),
-              children: [
-                GlassCard(
-                  child: Text(
-                    'Belum ada notifikasi. Peringatan sensor & status '
-                    'perangkat akan muncul di sini.',
-                    style: theme.textTheme.bodySmall,
+      body: AppBackground(
+        child: SafeArea(
+          child: Column(
+            children: [
+              // Floating Glass Top Bar
+              Padding(
+                padding: const EdgeInsets.fromLTRB(12, 10, 12, 6),
+                child: GlassCard(
+                  variant: GlassVariant.clear,
+                  radius: 20,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 6,
+                  ),
+                  child: Row(
+                    children: [
+                      IconButton(
+                        icon: const Icon(Icons.arrow_back_rounded, size: 20),
+                        onPressed: () => Navigator.of(context).pop(),
+                      ),
+                      Expanded(
+                        child: Text(
+                          'Notifications',
+                          style: theme.textTheme.titleMedium,
+                        ),
+                      ),
+                      if (unread > 0)
+                        AppButton(
+                          label: 'Tandai Semua',
+                          small: true,
+                          onPressed: _markAll,
+                        ),
+                    ],
                   ),
                 ),
-              ],
-            );
-          }
-          return ListView.separated(
-            padding: const EdgeInsets.fromLTRB(16, 8, 16, 24),
-            itemCount: resp.items.length,
-            separatorBuilder: (_, _) => const SizedBox(height: 10),
-            itemBuilder: (context, i) => _NotificationTile(
-              item: resp.items[i],
-              theme: theme,
-              onTap: () => _markRead(resp.items[i]),
-            ),
-          );
-        },
+              ),
+              Expanded(
+                child: RefreshIndicator(
+                  onRefresh: () async => ref.invalidate(notificationsProvider),
+                  child: async.when(
+                    loading: () => const Center(
+                      child: CircularProgressIndicator(strokeWidth: 2),
+                    ),
+                    error: (e, _) => ListView(
+                      padding: const EdgeInsets.all(16),
+                      children: [
+                        GlassCard(
+                          child: Text('Gagal memuat notifikasi: $e'),
+                        ),
+                      ],
+                    ),
+                    data: (resp) {
+                      if (resp.items.isEmpty) {
+                        return ListView(
+                          padding: const EdgeInsets.all(16),
+                          children: [
+                            GlassCard(
+                              variant: GlassVariant.sheer,
+                              child: Text(
+                                'Belum ada notifikasi. Peringatan sensor & status perangkat akan muncul di sini.',
+                                style: theme.textTheme.bodySmall,
+                              ),
+                            ),
+                          ],
+                        );
+                      }
+                      return ListView.separated(
+                        padding: const EdgeInsets.fromLTRB(16, 10, 16, 28),
+                        itemCount: resp.items.length,
+                        separatorBuilder: (_, _) => const SizedBox(height: 10),
+                        itemBuilder: (context, i) => _NotificationTile(
+                          item: resp.items[i],
+                          onTap: () => _markRead(resp.items[i]),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }
 }
 
 class _NotificationTile extends StatelessWidget {
-  const _NotificationTile({
-    required this.item,
-    required this.theme,
-    required this.onTap,
-  });
+  const _NotificationTile({required this.item, required this.onTap});
 
   final NotificationItem item;
-  final ThemeData theme;
   final VoidCallback onTap;
 
   StatusTone get _tone => switch (item.severity) {
@@ -137,52 +175,72 @@ class _NotificationTile extends StatelessWidget {
   };
 
   IconData get _icon => switch (item.severity) {
-    'critical' => Icons.error_outline,
-    'warning' => Icons.warning_amber_outlined,
-    _ => Icons.info_outline,
+    'critical' => Icons.error_outline_rounded,
+    'warning' => Icons.warning_amber_rounded,
+    _ => Icons.notifications_none_rounded,
   };
 
   @override
   Widget build(BuildContext context) {
+    final theme = Theme.of(context);
     final color = statusColor(context, _tone);
-    final content = Column(
-      crossAxisAlignment: CrossAxisAlignment.start,
-      children: [
-        Row(
-          children: [
-            Icon(_icon, size: 18, color: color),
-            const SizedBox(width: 8),
-            Expanded(
-              child: Text(
-                item.title,
-                style: theme.textTheme.titleSmall?.copyWith(
-                  fontWeight: item.isRead ? FontWeight.w500 : FontWeight.w700,
-                ),
-                overflow: TextOverflow.ellipsis,
-              ),
-            ),
-            if (!item.isRead) ...[
-              const SizedBox(width: 6),
-              Icon(Icons.circle, size: 7, color: color),
-              const SizedBox(width: 6),
-            ],
-            if (item.createdAt != null)
-              Text(
-                fmtDateTime(item.createdAt!),
-                style: theme.textTheme.labelSmall,
-              ),
-          ],
-        ),
-        const SizedBox(height: 4),
-        Text(item.message, style: theme.textTheme.bodySmall),
-      ],
-    );
 
     return Opacity(
-      opacity: item.isRead ? 0.62 : 1,
-      child: GestureDetector(
+      opacity: item.isRead ? 0.58 : 1.0,
+      child: GlassCard(
+        variant: item.isRead ? GlassVariant.sheer : GlassVariant.frosted,
+        padding: const EdgeInsets.all(16),
+        radius: 20,
         onTap: onTap,
-        child: GlassCard(padding: const EdgeInsets.all(14), child: content),
+        child: Row(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Icon(_icon, size: 20, color: color),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Expanded(
+                        child: Text(
+                          item.title,
+                          style: theme.textTheme.titleSmall?.copyWith(
+                            fontWeight: item.isRead
+                                ? FontWeight.w400
+                                : FontWeight.w600,
+                          ),
+                          overflow: TextOverflow.ellipsis,
+                        ),
+                      ),
+                      if (!item.isRead) ...[
+                        const SizedBox(width: 6),
+                        Container(
+                          width: 7,
+                          height: 7,
+                          decoration: BoxDecoration(
+                            color: color,
+                            shape: BoxShape.circle,
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                  const SizedBox(height: 4),
+                  Text(item.message, style: theme.textTheme.bodySmall),
+                  if (item.createdAt != null) ...[
+                    const SizedBox(height: 6),
+                    Text(
+                      fmtDateTime(item.createdAt!),
+                      style: theme.textTheme.labelSmall,
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }

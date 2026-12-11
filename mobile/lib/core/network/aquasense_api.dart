@@ -1,8 +1,10 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../models/aquascape.dart';
 import '../../models/auth.dart';
 import '../../models/dashboard.dart';
 import '../../models/device.dart';
+import '../../models/enums.dart';
 import '../../models/feeding.dart';
 import '../../models/notification.dart';
 import '../../models/sensor.dart';
@@ -52,6 +54,31 @@ class AquasenseApi {
 
   Future<DevicesResponse> devices() async =>
       DevicesResponse.fromJson(await _c.get('/api/devices'));
+
+  Future<MqttTestResponse> testMqtt() async =>
+      MqttTestResponse.fromJson(await _c.post('/api/devices/mqtt/test'));
+
+  Future<DeviceInfo> switchDeviceMode(DeviceMode mode) async =>
+      DeviceInfo.fromJson(
+        await _c.post('/api/devices/mode', body: {'mode': mode.wire}),
+      );
+
+  Future<CommandResponse> resetSimulator() async =>
+      CommandResponse.fromJson(await _c.post('/api/simulator/reset'));
+
+  // ── Aquascape Studio ───────────────────────────────────
+
+  Future<AquascapeLayoutResponse> aquascape() async =>
+      AquascapeLayoutResponse.fromJson(await _c.get('/api/aquascape'));
+
+  Future<AquascapeLayoutResponse> saveAquascape(
+    List<AquascapeObject> objects,
+  ) async => AquascapeLayoutResponse.fromJson(
+    await _c.put(
+      '/api/aquascape',
+      body: {'objects': objects.map((o) => o.toJson()).toList()},
+    ),
+  );
 
   // ── Pemberian pakan ────────────────────────────────────
 
@@ -263,6 +290,11 @@ class AquasenseApi {
 
   Future<SystemSettings> settings() async =>
       SystemSettings.fromJson(await _c.get('/api/settings'));
+
+  Future<SystemSettings> updateSettings(SystemSettings settings) async =>
+      SystemSettings.fromJson(
+        await _c.put('/api/settings', body: settings.toUpdateJson()),
+      );
 }
 
 final aquasenseApiProvider = Provider<AquasenseApi>(

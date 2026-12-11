@@ -1,12 +1,11 @@
+import 'dart:ui' show FontFeature;
+
 import 'package:material_ui/material_ui.dart';
 
 import 'app_tokens.dart';
 
-/// ThemeData gelap & terang AquaSense.
-/// Komponen mengikuti spec CSS web (tombol pill, input radius 14,
-/// kartu radius 22 mobile, teks berat 400/500 + tracking ketat).
-/// Warna status (success/warning/danger) diambil dari [AppTokens]
-/// langsung di widget, bukan dari ColorScheme.
+/// ThemeData gelap & terang AquaSense V6/V7.
+/// Murni Apple-inspired Neutral Liquid Glass (tanpa tint biru/cyan Material 3).
 abstract final class AppTheme {
   static ThemeData dark() => _build(Brightness.dark);
   static ThemeData light() => _build(Brightness.light);
@@ -24,30 +23,39 @@ abstract final class AppTheme {
         ? AppTokens.textMutedDark
         : AppTokens.textMutedLight;
 
-    final colorScheme =
-        ColorScheme.fromSeed(
-          seedColor: isDark ? AppTokens.aqua : AppTokens.waterBlue,
-          brightness: brightness,
-        ).copyWith(
-          surface: isDark
-              ? AppTokens.bgSecondaryDark
-              : AppTokens.bgSecondaryLight,
-          onSurface: textPrimary,
-          onSurfaceVariant: textSecondary,
-          outline: isDark
-              ? AppTokens.glassFrostedBorderDark
-              : const Color(0x1F121418),
-          outlineVariant: isDark
-              ? AppTokens.glassSheerBorderDark
-              : const Color(0x14121418),
-          error: isDark ? AppTokens.dangerDark : AppTokens.dangerLight,
-        );
+    // Skema warna murni netral — tidak memakai seed biru/cyan.
+    final colorScheme = isDark
+        ? const ColorScheme.dark(
+            primary: Color(0xF0FFFFFF),
+            onPrimary: Color(0xFF15181C),
+            secondary: Color(0xB8FFFFFF),
+            onSecondary: Color(0xFF15181C),
+            surface: AppTokens.bgSecondaryDark,
+            onSurface: AppTokens.textPrimaryDark,
+            onSurfaceVariant: AppTokens.textSecondaryDark,
+            outline: AppTokens.glassFrostedBorderDark,
+            outlineVariant: AppTokens.glassSheerBorderDark,
+            error: AppTokens.dangerDark,
+            onError: Color(0xFF15181C),
+          )
+        : const ColorScheme.light(
+            primary: Color(0xEB121418),
+            onPrimary: Color(0xFFFFFFFF),
+            secondary: Color(0x94121418),
+            onSecondary: Color(0xFFFFFFFF),
+            surface: AppTokens.bgSecondaryLight,
+            onSurface: AppTokens.textPrimaryLight,
+            onSurfaceVariant: AppTokens.textSecondaryLight,
+            outline: Color(0x1F121418),
+            outlineVariant: Color(0x14121418),
+            error: AppTokens.dangerLight,
+            onError: Color(0xFFFFFFFF),
+          );
 
     final baseText = TextStyle(
-      fontFamily: AppTokens.fontBody,
       fontWeight: FontWeight.w500,
       letterSpacing: AppTokens.sizeBody * AppTokens.trackingTight,
-      height: 1.5,
+      height: 1.45,
       color: textPrimary,
     );
 
@@ -55,48 +63,71 @@ abstract final class AppTheme {
       useMaterial3: true,
       brightness: brightness,
       colorScheme: colorScheme,
-      scaffoldBackgroundColor: isDark
-          ? AppTokens.bgPrimaryDark
-          : AppTokens.bgPrimaryLight,
-      splashFactory: InkSparkle.splashFactory,
+      scaffoldBackgroundColor: Colors.transparent,
+      splashFactory: InkRipple.splashFactory,
       textTheme: TextTheme(
-        // Nilai sensor besar (1.95rem)
+        // Angka sensor besar yang tenang (font-weight 400 + tabular numerals seperti web .metric-reading)
         displaySmall: baseText.copyWith(
           fontSize: AppTokens.sizeMetric,
-          height: 1.1,
-          letterSpacing: AppTokens.sizeMetric * AppTokens.trackingTight,
+          fontWeight: FontWeight.w400,
+          height: 1.05,
+          letterSpacing: -1.4,
+          fontFeatures: const [FontFeature.tabularFigures()],
         ),
-        // Judul halaman (1.5rem)
+        // Judul halaman (.page-title)
         headlineSmall: baseText.copyWith(
           fontSize: AppTokens.sizePageTitle,
-          height: 1.2,
-          letterSpacing: AppTokens.sizePageTitle * AppTokens.trackingTight,
+          fontWeight: FontWeight.w500,
+          height: 1.18,
+          letterSpacing: -0.75,
         ),
-        // Judul kartu (1.35rem)
+        // Judul kartu / dialog
         titleLarge: baseText.copyWith(
           fontSize: AppTokens.sizeDisplay,
+          fontWeight: FontWeight.w500,
           height: 1.25,
-          letterSpacing: AppTokens.sizeDisplay * AppTokens.trackingTight,
+          letterSpacing: -0.5,
         ),
-        titleMedium: baseText.copyWith(fontSize: AppTokens.sizeBody),
-        titleSmall: baseText.copyWith(fontSize: AppTokens.sizeSm),
+        titleMedium: baseText.copyWith(
+          fontSize: AppTokens.sizeSection,
+          fontWeight: FontWeight.w500,
+          letterSpacing: -0.3,
+        ),
+        titleSmall: baseText.copyWith(
+          fontSize: AppTokens.sizeBodySm,
+          fontWeight: FontWeight.w500,
+          letterSpacing: -0.2,
+        ),
         bodyLarge: baseText.copyWith(
           fontSize: AppTokens.sizeBody,
           fontWeight: FontWeight.w400,
+          letterSpacing: -0.1,
         ),
         bodyMedium: baseText.copyWith(
           fontSize: AppTokens.sizeBodySm,
           fontWeight: FontWeight.w400,
+          letterSpacing: -0.1,
         ),
         bodySmall: baseText.copyWith(
           fontSize: AppTokens.sizeSm,
           fontWeight: FontWeight.w400,
+          letterSpacing: 0,
           color: textSecondary,
         ),
-        labelLarge: baseText.copyWith(fontSize: 14.7),
-        labelMedium: baseText.copyWith(fontSize: AppTokens.sizeXs),
-        labelSmall: baseText.copyWith(
+        labelLarge: baseText.copyWith(
+          fontSize: 14.5,
+          fontWeight: FontWeight.w500,
+        ),
+        labelMedium: baseText.copyWith(
           fontSize: AppTokens.sizeXs,
+          fontWeight: FontWeight.w500,
+          letterSpacing: 0.1,
+          color: textSecondary,
+        ),
+        labelSmall: baseText.copyWith(
+          fontSize: 12.0,
+          fontWeight: FontWeight.w400,
+          letterSpacing: 0.1,
           color: textMuted,
         ),
       ),
@@ -106,8 +137,9 @@ abstract final class AppTheme {
         scrolledUnderElevation: 0,
         surfaceTintColor: Colors.transparent,
         titleTextStyle: baseText.copyWith(
-          fontSize: AppTokens.sizePageTitle,
-          letterSpacing: AppTokens.sizePageTitle * AppTokens.trackingTight,
+          fontSize: 17.5,
+          fontWeight: FontWeight.w500,
+          letterSpacing: -0.35,
         ),
         iconTheme: IconThemeData(color: textPrimary),
       ),
@@ -116,10 +148,10 @@ abstract final class AppTheme {
         filled: true,
         fillColor: isDark
             ? AppTokens.glassSheerFillDark
-            : const Color(0x66FFFFFF),
+            : AppTokens.glassSheerFillLight,
         contentPadding: const EdgeInsets.symmetric(
           horizontal: 15,
-          vertical: 12,
+          vertical: 13,
         ),
         hintStyle: baseText.copyWith(
           fontSize: AppTokens.sizeBodySm,
@@ -131,21 +163,24 @@ abstract final class AppTheme {
           fontWeight: FontWeight.w400,
           color: textSecondary,
         ),
-        floatingLabelStyle: baseText.copyWith(color: textSecondary),
+        floatingLabelStyle: baseText.copyWith(
+          fontSize: AppTokens.sizeXs,
+          color: textSecondary,
+        ),
         border: OutlineInputBorder(
           borderRadius: BorderRadius.circular(AppTokens.radiusSm),
           borderSide: BorderSide(
             color: isDark
-                ? AppTokens.glassSheerBorderDark
-                : const Color(0x1F121418),
+                ? AppTokens.glassClearBorderDark
+                : AppTokens.glassClearBorderLight,
           ),
         ),
         enabledBorder: OutlineInputBorder(
           borderRadius: BorderRadius.circular(AppTokens.radiusSm),
           borderSide: BorderSide(
             color: isDark
-                ? AppTokens.glassSheerBorderDark
-                : const Color(0x1F121418),
+                ? AppTokens.glassClearBorderDark
+                : const Color(0x22121418),
           ),
         ),
         focusedBorder: OutlineInputBorder(
@@ -153,59 +188,32 @@ abstract final class AppTheme {
           borderSide: BorderSide(
             color: isDark
                 ? AppTokens.glassBorderHoverDark
-                : const Color(0x4D121418),
-          ),
-        ),
-      ),
-      navigationBarTheme: NavigationBarThemeData(
-        height: 68,
-        elevation: 0,
-        backgroundColor: isDark
-            ? AppTokens.glassSmokeFillDark
-            : const Color(0xB3FFFFFF),
-        surfaceTintColor: Colors.transparent,
-        indicatorColor: (isDark ? AppTokens.aqua : AppTokens.waterBlue)
-            .withValues(alpha: 0.16),
-        labelBehavior: NavigationDestinationLabelBehavior.alwaysShow,
-        iconTheme: WidgetStateProperty.resolveWith(
-          (states) => IconThemeData(
-            color: states.contains(WidgetState.selected)
-                ? (isDark ? AppTokens.aqua : AppTokens.waterBlue)
-                : textSecondary,
-            size: 24,
-          ),
-        ),
-        labelTextStyle: WidgetStateProperty.resolveWith(
-          (states) => baseText.copyWith(
-            fontSize: AppTokens.sizeXs,
-            color: states.contains(WidgetState.selected)
-                ? textPrimary
-                : textSecondary,
+                : const Color(0x52121418),
+            width: 1.25,
           ),
         ),
       ),
       snackBarTheme: SnackBarThemeData(
-        backgroundColor: isDark
-            ? AppTokens.glassSmokeFillDark
-            : const Color(0xF2181B1F),
+        backgroundColor: Colors.transparent,
+        elevation: 0,
         contentTextStyle: baseText.copyWith(
           fontSize: AppTokens.sizeSm,
           fontWeight: FontWeight.w400,
         ),
         behavior: SnackBarBehavior.floating,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(AppTokens.radiusMd),
-        ),
       ),
       dividerTheme: DividerThemeData(
         color: isDark
-            ? AppTokens.glassFrostedBorderDark
+            ? const Color(0x14FFFFFF)
             : const Color(0x14121418),
         thickness: 1,
         space: 1,
       ),
-      progressIndicatorTheme: const ProgressIndicatorThemeData(
-        color: AppTokens.aqua,
+      progressIndicatorTheme: ProgressIndicatorThemeData(
+        color: isDark ? const Color(0xE0FFFFFF) : const Color(0xB8121418),
+        linearTrackColor: isDark
+            ? const Color(0x14FFFFFF)
+            : const Color(0x14121418),
       ),
       pageTransitionsTheme: const PageTransitionsTheme(
         builders: {

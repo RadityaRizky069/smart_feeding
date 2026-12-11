@@ -5,13 +5,21 @@ import '../../models/dashboard.dart';
 import '../realtime/realtime_providers.dart';
 import '../realtime/realtime_service.dart';
 
-/// Snapshot dashboard — diambil saat shell terbuka dan diambil ulang
-/// ketika [dashboardRefreshTickProvider] berubah (event WS menandai
-/// proses selesai). Hasilnya di-seed ke provider realtime sehingga
-/// halaman cukup membaca state realtime untuk data live.
+/// Snapshot dashboard — sekaligus memuat layout Aquascape Studio saat pertama kali.
 final dashboardProvider = FutureProvider<DashboardResponse>((ref) async {
   ref.watch(dashboardRefreshTickProvider);
-  final dash = await ref.read(aquasenseApiProvider).dashboard();
+  final api = ref.read(aquasenseApiProvider);
+  final dash = await api.dashboard();
   ref.read(realtimeProvider).applyDashboard(dash);
+
+  if (!ref.read(aquascapeLoadedProvider)) {
+    try {
+      final layout = await api.aquascape();
+      ref.read(aquascapeObjectsProvider.notifier).state = layout.objects;
+      ref.read(aquascapeLoadedProvider.notifier).state = true;
+    } catch (_) {
+      // Tetap gunakan layout default jika endpoint aquascape belum merespons.
+    }
+  }
   return dash;
 });

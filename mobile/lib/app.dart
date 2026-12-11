@@ -1,25 +1,28 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
-import 'core/theme/app_tokens.dart';
 import 'core/theme/app_theme.dart';
 import 'features/auth/auth_controller.dart';
 import 'features/auth/login_page.dart';
+import 'features/realtime/realtime_providers.dart';
 import 'features/shell/app_shell.dart';
+import 'shared/widgets/app_background.dart';
+import 'shared/widgets/brand_logo.dart';
 
-/// Root aplikasi AquaSense.
-class AquaSenseApp extends StatelessWidget {
+/// Root aplikasi AquaSense Mobile — disinkronkan 1:1 dengan tema web V6/V7.
+class AquaSenseApp extends ConsumerWidget {
   const AquaSenseApp({super.key});
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    final themeMode = ref.watch(themeModeProvider);
+
     return MaterialApp(
       title: 'AquaSense',
       debugShowCheckedModeBanner: false,
       theme: AppTheme.light(),
       darkTheme: AppTheme.dark(),
-      // Default gelap — sama dengan web (`data-theme="dark"`).
-      themeMode: ThemeMode.dark,
+      themeMode: themeMode,
       home: const RootGate(),
     );
   }
@@ -47,16 +50,46 @@ class _Splash extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return const Scaffold(
-      backgroundColor: AppTokens.bgPrimaryDark,
-      body: Center(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(Icons.water_rounded, size: 48, color: AppTokens.aqua),
-            SizedBox(height: 16),
-            CircularProgressIndicator(),
-          ],
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+
+    return Scaffold(
+      body: AppBackground(
+        child: Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 64,
+                height: 64,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: isDark
+                      ? const Color(0x24FFFFFF)
+                      : const Color(0x8FFFFFFF),
+                  border: Border.all(
+                    color: isDark
+                        ? const Color(0x47FFFFFF)
+                        : const Color(0xCCFFFFFF),
+                  ),
+                ),
+                child: const Center(child: BrandLogo(size: 32)),
+              ),
+              const SizedBox(height: 16),
+              Text('AquaSense', style: theme.textTheme.titleLarge),
+              const SizedBox(height: 4),
+              Text(
+                'Smart Aquarium, Smarter Living.',
+                style: theme.textTheme.bodySmall,
+              ),
+              const SizedBox(height: 20),
+              const SizedBox(
+                width: 22,
+                height: 22,
+                child: CircularProgressIndicator(strokeWidth: 2),
+              ),
+            ],
+          ),
         ),
       ),
     );

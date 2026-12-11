@@ -106,3 +106,22 @@ class DevicesResponse {
     ),
   );
 }
+
+/// `MqttTestResponse` — POST /api/devices/mqtt/test.
+class MqttTestResponse {
+  const MqttTestResponse({
+    required this.connected,
+    required this.verified,
+    required this.message,
+  });
+
+  final bool connected;
+  final bool verified;
+  final String message;
+
+  factory MqttTestResponse.fromJson(Map<String, dynamic> j) => MqttTestResponse(
+    connected: bool0(j['connected']),
+    verified: bool0(j['verified']),
+    message: str0(j['message']),
+  );
+}

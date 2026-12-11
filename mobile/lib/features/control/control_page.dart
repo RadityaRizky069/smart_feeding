@@ -200,7 +200,9 @@ class _ControlPageState extends ConsumerState<ControlPage> {
               variant: AppButtonVariant.ghost,
               small: true,
               onPressed: () => Navigator.of(context).push(
-                MaterialPageRoute<void>(builder: (_) => const SchedulesPage()),
+                MaterialPageRoute<void>(
+                  builder: (_) => const SchedulesPage(embedded: false),
+                ),
               ),
             ),
           ],
