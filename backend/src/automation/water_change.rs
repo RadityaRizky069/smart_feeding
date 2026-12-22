@@ -215,7 +215,7 @@ impl WaterChangeController {
             rt.active_log_id = Some(log_id.clone());
         }
 
-        sqlx::query(
+        if let Err(err) = sqlx::query(
             r#"
             INSERT INTO water_change_logs (
                 id, command_id, device_id, state, source, is_simulated,
@@ -235,7 +235,22 @@ impl WaterChangeController {
         .bind(target_pct)
         .bind(started_at.to_rfc3339())
         .execute(pool)
-        .await?;
+        .await
+        {
+            // Rollback state runtime agar tidak tersangkut di PRE_CHECK.
+            let mut rt = self.runtime.write().await;
+            rt.state = WaterChangeState::Idle;
+            rt.progress_percent = 0.0;
+            rt.active_command_id = None;
+            rt.active_log_id = None;
+            rt.drain_pump_active = false;
+            rt.fill_pump_active = false;
+            rt.started_at = None;
+            rt.status_message =
+                "Gagal mencatat log pergantian air; state dikembalikan ke Idle.".to_string();
+            rt.recent_command_ids.remove(&command_id);
+            return Err(AppError::Database(err));
+        }
 
         self.broadcast_state(&ws_hub, plan.initial_level, is_simulated)
             .await;
@@ -478,7 +493,26 @@ impl WaterChangeController {
             let mut rt = self.runtime.write().await;
             rt.drain_pump_active = false;
         }
-        tokio::time::sleep(std::time::Duration::from_millis(600)).await;
+        // Periksa ulang stop_flag tepat setelah jeda 600 ms sebelum pompa isi
+        // dinyalakan — permintaan STOP bisa datang selama jeda interlock.
+        if !fill_allowed_after_drain_pause(&self.stop_flag, std::time::Duration::from_millis(600))
+            .await
+        {
+            self.finish_process(
+                &pool,
+                &adapter,
+                &ws_hub,
+                &notifications,
+                &log_id,
+                WaterChangeState::Stopped,
+                latest_level,
+                started_at,
+                Some("Dihentikan pengguna saat jeda sebelum tahap FILLING.".to_string()),
+                is_simulated,
+            )
+            .await;
+            return;
+        }
 
         // === TAHAP 3: FILLING ===
         if let Err(err) = adapter.set_fill_pump(&command_id, true).await {
@@ -780,6 +814,32 @@ impl WaterChangeController {
     }
 }
 
+/// Jeda interlock antara mematikan pompa kuras dan menyalakan pompa isi.
+/// Mengembalikan `false` bila `stop_flag` aktif setelah jeda selesai, sehingga
+/// pompa isi tidak boleh dinyalakan.
+async fn fill_allowed_after_drain_pause(stop_flag: &AtomicBool, pause: std::time::Duration) -> bool {
+    tokio::time::sleep(pause).await;
+    !stop_flag.load(Ordering::SeqCst)
+}
+
 pub fn find_next_wc_schedule(schedules: &[WaterChangeSchedule]) -> Option<WaterChangeSchedule> {
     schedules.iter().find(|s| s.enabled).cloned()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::time::Duration;
+
+    #[tokio::test]
+    async fn fill_pump_diizinkan_jika_stop_tidak_diminta() {
+        let stop_flag = AtomicBool::new(false);
+        assert!(fill_allowed_after_drain_pause(&stop_flag, Duration::from_millis(1)).await);
+    }
+
+    #[tokio::test]
+    async fn fill_pump_dibatalkan_jika_stop_diminta_saat_jeda() {
+        let stop_flag = AtomicBool::new(true);
+        assert!(!fill_allowed_after_drain_pause(&stop_flag, Duration::from_millis(1)).await);
+    }
 }

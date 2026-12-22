@@ -182,6 +182,9 @@ pub async fn start(
     State(state): State<AppState>,
     Json(req): Json<StartWaterChangeRequest>,
 ) -> AppResult<Json<CommandResponse>> {
+    // Serialisasi dengan perintah feeding agar status pakan yang dibaca di sini
+    // tidak bisa berubah di antara validasi dan start (TOCTOU).
+    let _gate = state.automation_gate.lock().await;
     let adapter = state.active_adapter().await;
     let feed_state = state.feeding.current_state().await;
 

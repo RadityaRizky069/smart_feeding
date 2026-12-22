@@ -177,6 +177,29 @@ pub struct MqttTestResponse {
     pub message: String,
 }
 
+/// Permintaan mengaktif/nonaktifkan simulator perangkat virtual di broker MQTT.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MqttSimulatorRequest {
+    pub enabled: bool,
+}
+
+/// Status simulator perangkat virtual (`enabled` = preferensi tersimpan di DB,
+/// `running` = sesi MQTT benar-benar hidup sekarang).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MqttSimulatorStatus {
+    pub enabled: bool,
+    pub running: bool,
+    pub broker_host: String,
+    pub broker_port: u16,
+    pub client_id: String,
+    pub topic_prefix: String,
+    pub water_level: f64,
+    pub drain_pump_active: bool,
+    pub fill_pump_active: bool,
+    pub last_telemetry_at: Option<DateTime<Utc>>,
+    pub message: String,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SensorReading {
     pub id: i64,

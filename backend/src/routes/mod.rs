@@ -28,6 +28,14 @@ pub fn api_router() -> Router<AppState> {
         .route("/api/sensors/history", get(sensors::history))
         .route("/api/devices", get(devices::list_devices))
         .route("/api/devices/mqtt/test", post(devices::test_mqtt))
+        .route(
+            "/api/devices/mqtt/simulator",
+            get(devices::mqtt_simulator_status),
+        )
+        .route(
+            "/api/devices/mqtt/simulator",
+            post(devices::set_mqtt_simulator),
+        )
         .route("/api/devices/mode", post(devices::switch_mode))
         .route("/api/simulator/reset", post(devices::reset_simulator))
         .route("/api/feeding/status", get(feeding::status))

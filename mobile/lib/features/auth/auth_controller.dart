@@ -5,10 +5,13 @@ import '../../core/network/api_client.dart';
 import '../../core/network/aquasense_api.dart';
 import '../../core/storage/session_store.dart';
 import '../../models/auth.dart';
+import '../realtime/realtime_service.dart';
 
 /// Status autentikasi: null = belum login, error = token tidak berlaku /
 /// server terjangkau. Dipakai RootGate memilih layar.
 final authStatusProvider = FutureProvider<AuthStatus?>((ref) async {
+  // HTTP 401 global menaikkan revisi ini setelah sesi lokal dibersihkan.
+  ref.watch(sessionRevisionProvider);
   final session = ref.watch(sessionStoreProvider);
   if (!session.isLoggedIn) return null;
   final status = await ref.read(aquasenseApiProvider).authStatus();
@@ -48,13 +51,16 @@ class AuthController {
   }
 
   Future<void> signOut() async {
+    // Putuskan WebSocket lebih dulu agar tidak ada event lama yang masuk
+    // setelah sesi lokal dihapus.
+    _ref.read(realtimeProvider).stop();
     try {
       await _ref.read(aquasenseApiProvider).logout();
     } catch (_) {
       // token mungkin sudah kedaluwarsa — tetap bersihkan sesi lokal
     }
     await _ref.read(sessionStoreProvider).clear();
-    _ref.invalidate(authStatusProvider);
+    _ref.read(sessionRevisionProvider.notifier).state++;
   }
 }
 

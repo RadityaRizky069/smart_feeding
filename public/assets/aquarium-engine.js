@@ -668,7 +668,7 @@
     resize() {
       const rect = this.canvas.getBoundingClientRect();
       if (rect.width < 10 || rect.height < 10) return;
-      this.dpr = Math.min(window.devicePixelRatio || 1, 1.5);
+      this.dpr = Math.min(window.devicePixelRatio || 1, 1.25);
       this.width = Math.round(rect.width);
       this.height = Math.round(rect.height);
       this.canvas.width = Math.round(this.width * this.dpr);
@@ -688,6 +688,13 @@
         }
         if (document.hidden || !this.inView) {
           this.running = false;
+          return;
+        }
+        // Render ~30fps (skip satu frame): ikan/ombak bergerak lambat,
+        // menghemat setengah beban canvas tanpa terlihat patah.
+        this._frameSkip = ((this._frameSkip || 0) + 1) % 2;
+        if (this._frameSkip === 1) {
+          this.rafId = requestAnimationFrame(loop);
           return;
         }
         const dt = Math.min((ts - this.lastTs) / 1000, 0.05);

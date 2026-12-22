@@ -104,25 +104,31 @@ class _DashboardPageState extends ConsumerState<DashboardPage> {
     }
 
     final error = dash.error;
-    final temp = sensor?.temperature ?? 27.3;
-    final ph = sensor?.ph ?? 7.18;
-    final wl = sensor?.waterLevel ?? 86.5;
+    final temp = sensor?.temperature;
+    final ph = sensor?.ph;
+    final wl = sensor?.waterLevel;
 
     final tMin = settings?.tempMin ?? 25.0;
     final tMax = settings?.tempMax ?? 29.0;
-    final (tTone, tLabel) = (temp < tMin || temp > tMax)
+    final (tTone, tLabel) = temp == null
+        ? (StatusTone.neutral, 'Menunggu Data')
+        : (temp < tMin || temp > tMax)
         ? (StatusTone.warning, 'Di Luar Batas')
         : (StatusTone.success, 'Normal');
 
     final pMin = settings?.phMin ?? 6.5;
     final pMax = settings?.phMax ?? 7.8;
-    final (pTone, pLabel) = (ph < pMin || ph > pMax)
+    final (pTone, pLabel) = ph == null
+        ? (StatusTone.neutral, 'Menunggu Data')
+        : (ph < pMin || ph > pMax)
         ? (StatusTone.warning, 'Peringatan')
         : (StatusTone.success, 'Stabil');
 
     final wMin = settings?.waterLevelMin ?? 70.0;
     final wMax = settings?.waterLevelMax ?? 95.0;
-    final (wTone, wLabel) = wl < wMin
+    final (wTone, wLabel) = wl == null
+        ? (StatusTone.neutral, 'Menunggu Data')
+        : wl < wMin
         ? (StatusTone.warning, 'Rendah')
         : wl > wMax
         ? (StatusTone.danger, 'Tinggi')
@@ -155,10 +161,16 @@ class _DashboardPageState extends ConsumerState<DashboardPage> {
             Container(
               padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 10),
               decoration: BoxDecoration(
-                color: statusColor(context, StatusTone.danger).withValues(alpha: 0.10),
+                color: statusColor(
+                  context,
+                  StatusTone.danger,
+                ).withValues(alpha: 0.10),
                 borderRadius: BorderRadius.circular(AppTokens.radiusMd),
                 border: Border.all(
-                  color: statusColor(context, StatusTone.danger).withValues(alpha: 0.28),
+                  color: statusColor(
+                    context,
+                    StatusTone.danger,
+                  ).withValues(alpha: 0.28),
                 ),
               ),
               child: Row(
@@ -255,12 +267,11 @@ class _DashboardPageState extends ConsumerState<DashboardPage> {
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   AquariumCanvas(
-                    waterLevel: wl,
+                    waterLevel: wl ?? 0.0,
                     objects: studio.editMode
                         ? studio.draftObjects
                         : savedObjects,
-                    feedingActive:
-                        feeding?.runState == FeedingRunState.feeding,
+                    feedingActive: feeding?.runState == FeedingRunState.feeding,
                     reduceMotion: reduceMotion,
                     editMode: studio.editMode,
                     selectedId: studio.selectedId,
@@ -290,7 +301,7 @@ class _DashboardPageState extends ConsumerState<DashboardPage> {
                 children: [
                   _MetricShelfCell(
                     label: 'Temperature',
-                    value: temp.toStringAsFixed(1),
+                    value: temp?.toStringAsFixed(1) ?? '--',
                     unit: '°C',
                     statusLabel: tLabel,
                     statusTone: tTone,
@@ -298,7 +309,7 @@ class _DashboardPageState extends ConsumerState<DashboardPage> {
                   _HairlineDivider(isDark: isDark),
                   _MetricShelfCell(
                     label: 'pH',
-                    value: ph.toStringAsFixed(2),
+                    value: ph?.toStringAsFixed(2) ?? '--',
                     unit: '',
                     statusLabel: pLabel,
                     statusTone: pTone,
@@ -306,7 +317,7 @@ class _DashboardPageState extends ConsumerState<DashboardPage> {
                   _HairlineDivider(isDark: isDark),
                   _MetricShelfCell(
                     label: 'Water Level',
-                    value: wl.toStringAsFixed(1),
+                    value: wl?.toStringAsFixed(1) ?? '--',
                     unit: '%',
                     statusLabel: wLabel,
                     statusTone: wTone,
@@ -334,7 +345,9 @@ class _DashboardPageState extends ConsumerState<DashboardPage> {
                     LiquidSwitch(
                       value: feeding?.autoEnabled ?? false,
                       semanticLabel: 'Aktifkan Automatic Feeding',
-                      onChanged: _togglingFeed ? null : (_) => _toggleAutoFeeding(),
+                      onChanged: _togglingFeed
+                          ? null
+                          : (_) => _toggleAutoFeeding(),
                     ),
                   ],
                 ),
@@ -381,7 +394,9 @@ class _DashboardPageState extends ConsumerState<DashboardPage> {
                     LiquidSwitch(
                       value: wc?.autoEnabled ?? false,
                       semanticLabel: 'Aktifkan Automatic Water Change',
-                      onChanged: _togglingWater ? null : (_) => _toggleAutoWater(),
+                      onChanged: _togglingWater
+                          ? null
+                          : (_) => _toggleAutoWater(),
                     ),
                   ],
                 ),

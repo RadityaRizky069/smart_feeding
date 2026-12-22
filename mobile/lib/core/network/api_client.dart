@@ -21,16 +21,19 @@ class ApiFailure implements Exception {
 /// - menambahkan header `Authorization: Bearer <token>` otomatis
 /// - mengubah error Dio/HTTP menjadi [ApiFailure] berbahasa Indonesia
 class ApiClient {
-  ApiClient({required SessionStore store, required String baseUrl})
-    : _session = store,
-      _dio = Dio(
-        BaseOptions(
-          baseUrl: baseUrl,
-          connectTimeout: AppConfig.connectTimeout,
-          receiveTimeout: AppConfig.receiveTimeout,
-          responseType: ResponseType.json,
-        ),
-      ) {
+  ApiClient({
+    required SessionStore store,
+    required String baseUrl,
+    this.onUnauthorized,
+  }) : _session = store,
+       _dio = Dio(
+         BaseOptions(
+           baseUrl: baseUrl,
+           connectTimeout: AppConfig.connectTimeout,
+           receiveTimeout: AppConfig.receiveTimeout,
+           responseType: ResponseType.json,
+         ),
+       ) {
     _dio.interceptors.add(
       InterceptorsWrapper(
         onRequest: (options, handler) {
@@ -45,6 +48,7 @@ class ApiClient {
   }
 
   final SessionStore _session;
+  final Future<void> Function()? onUnauthorized;
   final Dio _dio;
 
   /// GET; hasil berupa `Map` (objek JSON).
@@ -80,9 +84,27 @@ class ApiClient {
     try {
       return (await future).data;
     } on DioException catch (e) {
-      throw _toFailure(e);
+      final failure = _toFailure(e);
+      if (failure.statusCode == 401 &&
+          !_isAuthEndpoint(e.requestOptions.path)) {
+        // Sesi kedaluwarsa/ditolak server: bersihkan token lokal dan biarkan
+        // RootGate kembali ke LoginPage melalui sessionRevisionProvider.
+        try {
+          await onUnauthorized?.call();
+        } catch (_) {
+          // tetap lempar error 401 yang ramah pengguna
+        }
+        throw const ApiFailure(
+          'Sesi login berakhir. Silakan masuk kembali.',
+          statusCode: 401,
+        );
+      }
+      throw failure;
     }
   }
+
+  bool _isAuthEndpoint(String path) =>
+      path.contains('/api/auth/login') || path.contains('/api/auth/demo');
 
   ApiFailure _toFailure(DioException e) {
     final status = e.response?.statusCode;
@@ -124,5 +146,9 @@ final apiClientProvider = Provider<ApiClient>((ref) {
   return ApiClient(
     store: ref.watch(sessionStoreProvider),
     baseUrl: ref.watch(baseUrlProvider),
+    onUnauthorized: () async {
+      await ref.read(sessionStoreProvider).clear();
+      ref.read(sessionRevisionProvider.notifier).state++;
+    },
   );
 });

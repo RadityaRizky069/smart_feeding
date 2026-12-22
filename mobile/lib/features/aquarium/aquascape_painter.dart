@@ -327,7 +327,7 @@ abstract final class AquascapePainter {
             ).createShader(const Rect.fromLTWH(-58, -24, 116, 46)),
         );
         canvas.drawOval(
-          const Rect.fromCenter(center: Offset(0, 12), width: 42, height: 22),
+          Rect.fromCenter(center: const Offset(0, 12), width: 42, height: 22),
           Paint()..color = const Color(0xE80C1011),
         );
       case 'pebble_path':

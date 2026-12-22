@@ -19,6 +19,31 @@ fn weekday_id(wd: Weekday) -> &'static str {
 
 /// Menjalankan loop telemetri real-time + evaluasi notifikasi + penjadwalan otomatis.
 pub fn spawn_background_loops(state: AppState) {
+    // 0. Bridge MQTT: sesi persisten ke broker + subscribe telemetry/status/ack
+    crate::mqtt::MqttBridge::new(
+        state.mqtt.clone(),
+        state.pool.clone(),
+        state.ws_hub.clone(),
+        state.notifications.clone(),
+    )
+    .spawn();
+
+    // 0b. Simulator perangkat virtual (opsional): pulihkan preferensi dari DB saat boot
+    // sehingga Hardware Mode bisa diuji ujung-ke-ujung tanpa ESP32 sungguhan.
+    let sim = state.mqtt_device_sim.clone();
+    let sim_pool = state.pool.clone();
+    tokio::spawn(async move {
+        if !crate::models::device_sim_enabled(&sim_pool).await {
+            return;
+        }
+        match sim.start().await {
+            Ok(()) => {
+                tracing::info!("Simulator perangkat MQTT diaktifkan dari preferensi tersimpan")
+            }
+            Err(err) => tracing::warn!(error = %err, "Gagal memulai simulator perangkat MQTT"),
+        }
+    });
+
     // 1. Telemetry & Simulation loop (setiap 2 detik saat aktif, hemat resource)
     let state_tel = state.clone();
     tokio::spawn(async move {
@@ -33,18 +58,26 @@ pub fn spawn_background_loops(state: AppState) {
                 Err(_) => continue,
             };
 
+            // Di Hardware Mode, `read_telemetry` hanya mengembalikan telemetri MQTT
+            // yang **baru** (bendera dirty dikonsumsi di dalamnya), sehingga setiap
+            // sampel baru wajib langsung disimpan — tidak boleh gugur oleh jadwal tick.
+            let mut is_new_hw_reading = false;
             let telemetry = if device.mode == DeviceMode::Simulation {
                 state_tel.simulator.step().await
             } else {
                 match state_tel.active_adapter().await.read_telemetry().await {
-                    Ok(t) => t,
+                    Ok(t) => {
+                        is_new_hw_reading = true;
+                        t
+                    }
                     Err(_) => continue,
                 }
             };
 
             // Simpan ke DB setiap tick (atau minimal selalu update saat water change aktif / tiap 3 tick)
             let wc_active = state_tel.water_change.current_state().await.is_active();
-            let should_persist = wc_active || tick_counter % 3 == 0 || tick_counter == 1;
+            let should_persist =
+                is_new_hw_reading || wc_active || tick_counter % 3 == 0 || tick_counter == 1;
 
             let recorded_id = if should_persist {
                 let res = sqlx::query(
@@ -162,6 +195,9 @@ pub fn spawn_background_loops(state: AppState) {
                             .unwrap_or(false);
 
                         if day_matches && sched.time_hhmm == hhmm && !recently_triggered {
+                            // Gate yang sama dengan route manual mencegah TOCTOU
+                            // antara feeding dan water change.
+                            let _gate = state_sched.automation_gate.lock().await;
                             let adapter = state_sched.active_adapter().await;
                             let wc_state = state_sched.water_change.current_state().await;
                             let cmd_id = format!("sched-feed-{}", Uuid::new_v4());
@@ -213,6 +249,7 @@ pub fn spawn_background_loops(state: AppState) {
                             .unwrap_or(false);
 
                         if day_matches && sched.time_hhmm == hhmm && !recently_triggered {
+                            let _gate = state_sched.automation_gate.lock().await;
                             let adapter = state_sched.active_adapter().await;
                             let feed_state = state_sched.feeding.current_state().await;
                             let cmd_id = format!("sched-wc-{}", Uuid::new_v4());

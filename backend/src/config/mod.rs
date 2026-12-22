@@ -9,6 +9,10 @@ pub struct MqttConfig {
     pub username: Option<String>,
     pub password: Option<String>,
     pub topic_prefix: String,
+    /// Berapa lama backend menunggu ack perangkat. `0` = tanpa konfirmasi.
+    pub ack_timeout_ms: u64,
+    /// Simulator perangkat virtual (virtual ESP32) ikut terhubung ke broker saat boot.
+    pub device_sim_enabled: bool,
 }
 
 impl MqttConfig {
@@ -90,6 +94,13 @@ impl AppConfig {
                 .filter(|s| !s.trim().is_empty()),
             topic_prefix: env::var("MQTT_TOPIC_PREFIX")
                 .unwrap_or_else(|_| "aquasense/devices".to_string()),
+            ack_timeout_ms: env::var("MQTT_ACK_TIMEOUT_MS")
+                .ok()
+                .and_then(|v| v.parse().ok())
+                .unwrap_or(3000),
+            device_sim_enabled: env::var("MQTT_DEVICE_SIM_ENABLED")
+                .map(|v| matches!(v.to_lowercase().as_str(), "1" | "true" | "yes"))
+                .unwrap_or(false),
         };
 
         Self {

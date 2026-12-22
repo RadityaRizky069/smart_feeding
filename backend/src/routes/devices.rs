@@ -4,8 +4,8 @@ use crate::error::{AppError, AppResult};
 use crate::models::DeviceRow;
 use crate::services::auth::AuthUser;
 use aquasense_shared::{
-    CommandResponse, DeviceInfo, DeviceMode, DevicesResponse, MqttTestResponse, SensorReading,
-    SwitchModeRequest, WsEvent,
+    CommandResponse, DeviceInfo, DeviceMode, DevicesResponse, MqttSimulatorRequest,
+    MqttSimulatorStatus, MqttTestResponse, SensorReading, SwitchModeRequest, WsEvent,
 };
 use axum::{extract::State, Json};
 use chrono::Utc;
@@ -64,6 +64,65 @@ pub async fn test_mqtt(
     Ok(Json(res))
 }
 
+/// Status simulator perangkat virtual — berguna untuk memastikan broker sudah
+/// dilayani sebelum menyalakan Hardware Mode.
+pub async fn mqtt_simulator_status(
+    State(state): State<AppState>,
+) -> AppResult<Json<MqttSimulatorStatus>> {
+    let mut status = state.mqtt_device_sim.status().await;
+    status.enabled = crate::models::device_sim_enabled(&state.pool).await;
+    Ok(Json(status))
+}
+
+/// Aktif/nonaktifkan simulator perangkat virtual. Preferensi disimpan di database
+/// sehingga ikut dipulihkan pada boot berikutnya.
+pub async fn set_mqtt_simulator(
+    _auth: AuthUser,
+    State(state): State<AppState>,
+    Json(req): Json<MqttSimulatorRequest>,
+) -> AppResult<Json<MqttSimulatorStatus>> {
+    sqlx::query("UPDATE devices SET sim_device_enabled = ?1, updated_at = ?2 WHERE id = ?3")
+        .bind(if req.enabled { 1 } else { 0 })
+        .bind(Utc::now().to_rfc3339())
+        .bind(DEFAULT_DEVICE_ID)
+        .execute(&state.pool)
+        .await?;
+
+    state
+        .mqtt_device_sim
+        .set_enabled(req.enabled)
+        .await
+        .map_err(|err| AppError::Internal(err.to_string()))?;
+
+    let (title, details) = if req.enabled {
+        (
+            "Simulator Perangkat Diaktifkan",
+            "Virtual ESP32 mulai mempublikasikan telemetri ke broker MQTT.",
+        )
+    } else {
+        (
+            "Simulator Perangkat Dinonaktifkan",
+            "Sesi virtual ESP32 dihentikan dan topik status dikirim offline.",
+        )
+    };
+    let _ = state
+        .notifications
+        .record_activity(
+            &state.pool,
+            DEFAULT_DEVICE_ID,
+            "device_status",
+            "success",
+            title,
+            details,
+            false,
+        )
+        .await;
+
+    let mut status = state.mqtt_device_sim.status().await;
+    status.enabled = req.enabled;
+    Ok(Json(status))
+}
+
 pub async fn switch_mode(
     _auth: AuthUser,
     State(state): State<AppState>,
@@ -95,14 +154,26 @@ pub async fn switch_mode(
     } else {
         "connected_verified"
     };
+    // Mode simulasi selalu dianggap online; Hardware Mode mengikuti kenyataan
+    // di lapangan lalu disempurnakan lagi oleh loop watchdog bridge.
+    let connection_status = if req.mode == DeviceMode::Simulation {
+        "online".to_string()
+    } else if state.mqtt.device_is_online().await {
+        "online".to_string()
+    } else {
+        "offline".to_string()
+    };
 
-    sqlx::query("UPDATE devices SET mode = ?1, mqtt_status = ?2, updated_at = ?3 WHERE id = ?4")
-        .bind(req.mode.as_str())
-        .bind(mqtt_status)
-        .bind(&now)
-        .bind(DEFAULT_DEVICE_ID)
-        .execute(&state.pool)
-        .await?;
+    sqlx::query(
+        "UPDATE devices SET mode = ?1, mqtt_status = ?2, connection_status = ?3, updated_at = ?4 WHERE id = ?5",
+    )
+    .bind(req.mode.as_str())
+    .bind(mqtt_status)
+    .bind(&connection_status)
+    .bind(&now)
+    .bind(DEFAULT_DEVICE_ID)
+    .execute(&state.pool)
+    .await?;
 
     let updated = crate::models::get_primary_device(&state.pool).await?;
     state
@@ -129,6 +200,16 @@ pub async fn reset_simulator(
     _auth: AuthUser,
     State(state): State<AppState>,
 ) -> AppResult<Json<CommandResponse>> {
+    // Jangan pernah mereset simulator saat perangkat fisik sedang aktif:
+    // perintah ini juga memanggil request_stop yang mematikan pompa hardware.
+    let device = crate::models::get_primary_device(&state.pool).await?;
+    if device.mode == DeviceMode::Hardware {
+        return Err(AppError::Conflict(
+            "Reset simulator ditolak saat perangkat berada di Hardware Mode. Pindahkan ke Simulation Mode terlebih dahulu."
+                .to_string(),
+        ));
+    }
+
     // Hentikan proses water change bila sedang aktif
     let _ = state
         .water_change

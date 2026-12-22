@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
 
+import 'core/network/api_client.dart';
 import 'core/theme/app_theme.dart';
 import 'features/auth/auth_controller.dart';
 import 'features/auth/login_page.dart';
@@ -40,8 +41,21 @@ class RootGate extends ConsumerWidget {
       AsyncData(:final value) when value?.authenticated == true =>
         const AppShell(),
       AsyncLoading() => const _Splash(),
+      AsyncError(:final error) => LoginPage(
+        connectionError: _connectionMessage(error),
+        onRetry: () => ref.invalidate(authStatusProvider),
+      ),
       _ => const LoginPage(),
     };
+  }
+
+  String _connectionMessage(Object error) {
+    if (error is ApiFailure) {
+      return '${error.message}. Periksa alamat server dan pastikan backend '
+          'AquaSense berjalan, lalu coba lagi.';
+    }
+    return 'Tidak dapat menghubungi server AquaSense. Periksa jaringan, '
+        'alamat server, dan pastikan backend berjalan.';
   }
 }
 

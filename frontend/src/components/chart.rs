@@ -1,4 +1,5 @@
 use leptos::prelude::*;
+use uuid::Uuid;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct ChartPoint {
@@ -16,6 +17,11 @@ pub fn SvgLineChart(
     empty_message: &'static str,
 ) -> impl IntoView {
     let selected_idx = RwSignal::new(Option::<usize>::None);
+    // ID gradien/filter harus unik per instance agar beberapa grafik dalam
+    // satu halaman tidak saling menimpa definisi SVG.
+    let chart_uid = Uuid::new_v4().simple().to_string();
+    let area_id = format!("aqChartArea-{chart_uid}");
+    let glow_id = format!("aqLineGlow-{chart_uid}");
 
     view! {
         <div class="col" style="gap: 8px;">
@@ -103,11 +109,11 @@ pub fn SvgLineChart(
                         <div class="chart-container">
                             <svg class="chart-svg" viewBox="0 0 760 220" role="img" aria-label="Grafik Riwayat Sensor">
                                 <defs>
-                                    <linearGradient id="aqChartArea" x1="0" y1="0" x2="0" y2="1">
+                                    <linearGradient id=area_id.clone() x1="0" y1="0" x2="0" y2="1">
                                         <stop offset="0%" stop-color=stroke_col.clone() stop-opacity="0.32"/>
                                         <stop offset="100%" stop-color=stroke_col.clone() stop-opacity="0.0"/>
                                     </linearGradient>
-                                    <filter id="aqLineGlow" x="-10%" y="-20%" width="120%" height="140%">
+                                    <filter id=glow_id.clone() x="-10%" y="-20%" width="120%" height="140%">
                                         <feGaussianBlur stdDeviation="3" result="blur"/>
                                         <feMerge>
                                             <feMergeNode in="blur"/>
@@ -143,7 +149,7 @@ pub fn SvgLineChart(
                                 }).collect_view()}
 
                                 // Area fill
-                                <path d=area_path fill="url(#aqChartArea)"/>
+                                <path d=area_path fill=format!("url(#{})", area_id)/>
 
                                 // Smooth glowing line with gentle draw-in transition
                                 <path
@@ -153,7 +159,7 @@ pub fn SvgLineChart(
                                     stroke=stroke_col.clone()
                                     stroke-width="2.2"
                                     stroke-linecap="round"
-                                    filter="url(#aqLineGlow)"
+                                    filter=format!("url(#{})", glow_id)
                                 />
 
                                 // Active guide vertical line

@@ -36,7 +36,7 @@ async fn main() -> anyhow::Result<()> {
         "Memulai AquaSense Smart Aquarium IoT Server"
     );
 
-    let pool = init_pool(&config.database_url).await?;
+    let pool = init_pool(&config).await?;
     seed_demo_data(&pool, &config).await?;
 
     let state = AppState::new(config.clone(), pool);
@@ -63,7 +63,7 @@ async fn shutdown_signal() {
 mod integration_tests {
     use crate::automation::safety::check_settings_consistency;
     use crate::config::AppConfig;
-    use crate::database::{init_pool, seed_demo_data};
+    use crate::database::{init_pool, run_migrations, seed_demo_data};
     use crate::device::DeviceAdapter;
     use crate::services::auth::{authenticate_user, validate_session_token};
     use crate::simulator::SimulatorAdapter;
@@ -72,7 +72,7 @@ mod integration_tests {
     async fn database_migration_seed_and_auth_flow() {
         let mut cfg = AppConfig::from_env();
         cfg.database_url = "sqlite::memory:".to_string();
-        let pool = init_pool(&cfg.database_url).await.expect("init memory db");
+        let pool = init_pool(&cfg).await.expect("init memory db");
         seed_demo_data(&pool, &cfg).await.expect("seed demo data");
 
         let settings = crate::models::get_settings(&pool).await.expect("settings");
@@ -86,6 +86,31 @@ mod integration_tests {
             .expect("validate token")
             .expect("session active");
         assert_eq!(user.username, cfg.demo_username);
+    }
+
+    #[tokio::test]
+    async fn migrasi_idempoten_untuk_kolom_simulator() {
+        let mut cfg = AppConfig::from_env();
+        cfg.database_url = "sqlite::memory:".to_string();
+
+        // Sesi pertama: seed memakai nilai environment (false).
+        let pool = init_pool(&cfg).await.expect("init memory db");
+        seed_demo_data(&pool, &cfg).await.expect("seed");
+        assert!(!crate::models::device_sim_enabled(&pool).await);
+
+        // ALTER TABLE tidak idempoten — jalankan ulang tidak boleh gagal dan
+        // tidak boleh menimpa pilihan yang sudah tersimpan.
+        run_migrations(&pool, true)
+            .await
+            .expect("migrasi dijalankan ulang");
+        assert!(!crate::models::device_sim_enabled(&pool).await);
+
+        // Database baru dengan environment true ikut menyalakan simulator.
+        let mut cfg_on = cfg.clone();
+        cfg_on.mqtt.device_sim_enabled = true;
+        let pool_on = init_pool(&cfg_on).await.expect("init memory db kedua");
+        seed_demo_data(&pool_on, &cfg_on).await.expect("seed kedua");
+        assert!(crate::models::device_sim_enabled(&pool_on).await);
     }
 
     #[tokio::test]

@@ -15,6 +15,18 @@ pub fn parse_opt_dt(raw: Option<String>) -> Option<DateTime<Utc>> {
     raw.map(|s| parse_dt(&s))
 }
 
+/// Preferensi simulator perangkat virtual yang tersimpan di baris perangkat utama.
+pub async fn device_sim_enabled(pool: &SqlitePool) -> bool {
+    sqlx::query_scalar::<_, i64>("SELECT sim_device_enabled FROM devices WHERE id = ?1")
+        .bind(crate::database::DEFAULT_DEVICE_ID)
+        .fetch_optional(pool)
+        .await
+        .ok()
+        .flatten()
+        .map(|flag| flag != 0)
+        .unwrap_or(false)
+}
+
 #[derive(Debug, FromRow)]
 pub struct DeviceRow {
     pub id: String,

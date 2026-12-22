@@ -2,13 +2,19 @@ use crate::config::AppConfig;
 use crate::services::auth::hash_password;
 use anyhow::Context;
 use chrono::{Duration, Utc};
-use sqlx::{sqlite::SqlitePoolOptions, SqlitePool};
+use sqlx::{
+    sqlite::{SqliteConnectOptions, SqlitePoolOptions},
+    SqlitePool,
+};
 use std::path::Path;
+use std::str::FromStr;
+use std::time::Duration as StdDuration;
 use uuid::Uuid;
 
 pub const DEFAULT_DEVICE_ID: &str = "AQ-IOT-001";
 
-pub async fn init_pool(database_url: &str) -> anyhow::Result<SqlitePool> {
+pub async fn init_pool(config: &AppConfig) -> anyhow::Result<SqlitePool> {
+    let database_url = &config.database_url;
     if let Some(file_part) = database_url
         .strip_prefix("sqlite://")
         .or_else(|| database_url.strip_prefix("sqlite:"))
@@ -25,12 +31,21 @@ pub async fn init_pool(database_url: &str) -> anyhow::Result<SqlitePool> {
         }
     }
 
+    // `busy_timeout` diterapkan pada opsi koneksi agar berlaku untuk SELURUH
+    // koneksi di pool, bukan hanya satu koneksi yang kebetulan menjalankan PRAGMA.
+    let options = SqliteConnectOptions::from_str(database_url)
+        .with_context(|| format!("URL database SQLite tidak valid: {}", database_url))?
+        .busy_timeout(StdDuration::from_secs(5));
+
     let pool = SqlitePoolOptions::new()
         .max_connections(8)
-        .connect(database_url)
+        .connect_with(options)
         .await
         .with_context(|| format!("Gagal terhubung ke database SQLite: {}", database_url))?;
 
+    sqlx::query("PRAGMA busy_timeout = 5000;")
+        .execute(&pool)
+        .await?;
     sqlx::query("PRAGMA foreign_keys = ON;")
         .execute(&pool)
         .await?;
@@ -38,11 +53,11 @@ pub async fn init_pool(database_url: &str) -> anyhow::Result<SqlitePool> {
         .execute(&pool)
         .await?;
 
-    run_migrations(&pool).await?;
+    run_migrations(&pool, config.mqtt.device_sim_enabled).await?;
     Ok(pool)
 }
 
-pub async fn run_migrations(pool: &SqlitePool) -> anyhow::Result<()> {
+pub async fn run_migrations(pool: &SqlitePool, device_sim_enabled: bool) -> anyhow::Result<()> {
     let m1 = include_str!("../../../migrations/001_initial.sql");
     let m2 = include_str!("../../../migrations/002_sensor_data.sql");
     let m3 = include_str!("../../../migrations/003_automation.sql");
@@ -54,6 +69,31 @@ pub async fn run_migrations(pool: &SqlitePool) -> anyhow::Result<()> {
             .await
             .with_context(|| format!("Gagal menjalankan migrasi #{}", idx + 1))?;
     }
+
+    // 005 — simulator perangkat virtual. ALTER TABLE tidak idempoten, jadi kolomnya
+    // hanya ditambahkan saat belum ada; nilainya sekali diisi dari environment.
+    let has_sim_column = sqlx::query_scalar::<_, String>(
+        "SELECT name FROM pragma_table_info('devices') WHERE name = 'sim_device_enabled'",
+    )
+    .fetch_optional(pool)
+    .await?
+    .is_some();
+
+    if !has_sim_column {
+        sqlx::query("ALTER TABLE devices ADD COLUMN sim_device_enabled INTEGER NOT NULL DEFAULT 0")
+            .execute(pool)
+            .await
+            .context("Gagal menambahkan kolom devices.sim_device_enabled")?;
+        sqlx::query("UPDATE devices SET sim_device_enabled = ?1")
+            .bind(if device_sim_enabled { 1 } else { 0 })
+            .execute(pool)
+            .await?;
+        tracing::info!(
+            enabled = device_sim_enabled,
+            "Kolom devices.sim_device_enabled ditambahkan, diisi dari environment"
+        );
+    }
+
     Ok(())
 }
 
@@ -102,9 +142,9 @@ pub async fn seed_demo_data(pool: &SqlitePool, config: &AppConfig) -> anyhow::Re
                 id, name, device_type, mode, connection_status, mqtt_status,
                 firmware_version, last_seen, has_turbidity_sensor, has_do_sensor,
                 has_leak_sensor, has_feeder_actuator, has_drain_pump, has_fill_pump,
-                mqtt_verified, created_at, updated_at
+                mqtt_verified, created_at, updated_at, sim_device_enabled
             )
-            VALUES (?1, ?2, ?3, ?4, 'online', 'standby_simulation', 'v2.4.1-sim', ?5, 1, 1, 1, 1, 1, 1, 0, ?5, ?5)
+            VALUES (?1, ?2, ?3, ?4, 'online', 'standby_simulation', 'v2.4.1-sim', ?5, 1, 1, 1, 1, 1, 1, 0, ?5, ?5, ?6)
             "#,
         )
         .bind(DEFAULT_DEVICE_ID)
@@ -112,6 +152,7 @@ pub async fn seed_demo_data(pool: &SqlitePool, config: &AppConfig) -> anyhow::Re
         .bind("ESP32-S3 Smart Aquarium Controller")
         .bind(config.initial_mode.as_str())
         .bind(&now_str)
+        .bind(if config.mqtt.device_sim_enabled { 1 } else { 0 })
         .execute(pool)
         .await?;
     }

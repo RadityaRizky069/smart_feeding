@@ -76,11 +76,12 @@ pub fn OverviewPage() -> impl IntoView {
     });
 
     let water_level_sig = Signal::derive(move || {
+        // Tanpa data sensor, jangan tampilkan angka level palsu.
         store
             .latest_sensor
             .get()
             .map(|s| s.water_level)
-            .unwrap_or(86.5)
+            .unwrap_or(0.0)
     });
 
     let feeding_active_sig = Signal::derive(move || {
@@ -208,33 +209,36 @@ pub fn OverviewPage() -> impl IntoView {
                     let cfg = store.settings.get();
                     let stale = store.data_stale.get();
 
-                    let temp = s.as_ref().map(|x| x.temperature).unwrap_or(27.3);
+                    let temp = s.as_ref().map(|x| x.temperature);
                     let t_min = cfg.as_ref().map(|c| c.temp_min).unwrap_or(25.0);
                     let t_max = cfg.as_ref().map(|c| c.temp_max).unwrap_or(29.0);
-                    let (t_cls, t_lbl) = if temp < t_min || temp > t_max {
-                        ("status-inline warning", "Di Luar Batas")
-                    } else {
-                        ("status-inline success", "Normal")
+                    let (t_cls, t_lbl) = match temp {
+                        None => ("status-inline neutral", "Menunggu Data"),
+                        Some(t) if t < t_min || t > t_max => {
+                            ("status-inline warning", "Di Luar Batas")
+                        }
+                        Some(_) => ("status-inline success", "Normal"),
                     };
 
-                    let ph = s.as_ref().map(|x| x.ph).unwrap_or(7.18);
+                    let ph = s.as_ref().map(|x| x.ph);
                     let ph_min = cfg.as_ref().map(|c| c.ph_min).unwrap_or(6.5);
                     let ph_max = cfg.as_ref().map(|c| c.ph_max).unwrap_or(7.8);
-                    let (p_cls, p_lbl) = if ph < ph_min || ph > ph_max {
-                        ("status-inline warning", "Peringatan")
-                    } else {
-                        ("status-inline success", "Stabil")
+                    let (p_cls, p_lbl) = match ph {
+                        None => ("status-inline neutral", "Menunggu Data"),
+                        Some(v) if v < ph_min || v > ph_max => {
+                            ("status-inline warning", "Peringatan")
+                        }
+                        Some(_) => ("status-inline success", "Stabil"),
                     };
 
-                    let wl = s.as_ref().map(|x| x.water_level).unwrap_or(86.5);
+                    let wl = s.as_ref().map(|x| x.water_level);
                     let wl_min = cfg.as_ref().map(|c| c.water_level_min).unwrap_or(70.0);
                     let wl_max = cfg.as_ref().map(|c| c.water_level_max).unwrap_or(95.0);
-                    let (w_cls, w_lbl) = if wl < wl_min {
-                        ("status-inline warning", "Rendah")
-                    } else if wl > wl_max {
-                        ("status-inline danger", "Tinggi")
-                    } else {
-                        ("status-inline success", "Optimal")
+                    let (w_cls, w_lbl) = match wl {
+                        None => ("status-inline neutral", "Menunggu Data"),
+                        Some(v) if v < wl_min => ("status-inline warning", "Rendah"),
+                        Some(v) if v > wl_max => ("status-inline danger", "Tinggi"),
+                        Some(_) => ("status-inline success", "Optimal"),
                     };
 
                     let opacity_style = if stale { "opacity: 0.55;" } else { "" };
@@ -252,7 +256,7 @@ pub fn OverviewPage() -> impl IntoView {
                                 </span>
                             </div>
                             <div class="metric-reading value-tick" data-rev=t_key style=opacity_style>
-                                {format!("{:.1}", temp)}
+                                {temp.map(|v| format!("{:.1}", v)).unwrap_or_else(|| "--".to_string())}
                                 <span class="metric-unit">"°C"</span>
                             </div>
                         </div>
@@ -266,7 +270,7 @@ pub fn OverviewPage() -> impl IntoView {
                                 </span>
                             </div>
                             <div class="metric-reading value-tick" data-rev=p_key style=opacity_style>
-                                {format!("{:.2}", ph)}
+                                {ph.map(|v| format!("{:.2}", v)).unwrap_or_else(|| "--".to_string())}
                             </div>
                         </div>
 
@@ -279,7 +283,7 @@ pub fn OverviewPage() -> impl IntoView {
                                 </span>
                             </div>
                             <div class="metric-reading value-tick" data-rev=w_key style=opacity_style>
-                                {format!("{:.1}", wl)}
+                                {wl.map(|v| format!("{:.1}", v)).unwrap_or_else(|| "--".to_string())}
                                 <span class="metric-unit">"%"</span>
                             </div>
                         </div>

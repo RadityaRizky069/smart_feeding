@@ -54,6 +54,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
   bool _hydrated = false;
   bool _savingSettings = false;
   bool _busyDevice = false;
+  Future<void> _appearanceSync = Future.value();
 
   @override
   void dispose() {
@@ -112,11 +113,45 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     final mode = light ? ThemeMode.light : ThemeMode.dark;
     ref.read(themeModeProvider.notifier).state = mode;
     await ref.read(sessionStoreProvider).saveTheme(light ? 'light' : 'dark');
+    await _syncAppearance();
   }
 
   Future<void> _setReduceMotion(bool reduce) async {
     ref.read(reduceMotionProvider.notifier).state = reduce;
     await ref.read(sessionStoreProvider).saveReduceMotion(reduce);
+    await _syncAppearance();
+  }
+
+  /// Simpan preferensi tampilan ke backend (`PUT /api/settings`) secara
+  /// berurutan agar dua perubahan cepat tidak saling menimpa.
+  Future<void> _syncAppearance() {
+    final next = _appearanceSync.then((_) async {
+      var base =
+          ref.read(settingsProvider) ??
+          ref.read(dashboardProvider).valueOrNull?.settings;
+
+      final isLight = ref.read(themeModeProvider) == ThemeMode.light;
+      final reduceMotion = ref.read(reduceMotionProvider);
+      try {
+        base ??= await ref.read(aquasenseApiProvider).settings();
+        if (!mounted) return;
+        final saved = await ref
+            .read(aquasenseApiProvider)
+            .updateSettings(
+              base.copyWith(
+                theme: isLight ? 'light' : 'dark',
+                reduceMotion: reduceMotion,
+              ),
+            );
+        if (!mounted) return;
+        ref.read(settingsProvider.notifier).state = saved;
+      } on ApiFailure catch (e) {
+        if (!mounted) return;
+        _toast(ToastKind.danger, 'Gagal Menyinkronkan Tampilan', e.message);
+      }
+    });
+    _appearanceSync = next.then<void>((_) {}, onError: (_) {});
+    return next;
   }
 
   Future<void> _saveSettings(SystemSettings base) async {
@@ -269,16 +304,15 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                     keyboardType: TextInputType.url,
                     decoration: const InputDecoration(
                       labelText: 'Base URL',
-                      hintText: 'http://10.0.2.2:8080',
+                      hintText: 'http://10.0.2.2:8081',
                     ),
                   ),
                   if (error != null) ...[
                     const SizedBox(height: 8),
                     Text(
                       error!,
-                      style: Theme.of(ctx).textTheme.bodySmall?.copyWith(
-                        color: Theme.of(ctx).colorScheme.error,
-                      ),
+                      style: Theme.of(ctx).textTheme.bodySmall
+                          ?.copyWith(color: Theme.of(ctx).colorScheme.error),
                     ),
                   ],
                   const SizedBox(height: 18),
@@ -322,11 +356,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     ref.invalidate(waterSchedulesProvider);
     ref.invalidate(notificationsProvider);
 
-    _toast(
-      ToastKind.info,
-      'Server Diperbarui',
-      'Menyambung ulang ke $newUrl…',
-    );
+    _toast(ToastKind.info, 'Server Diperbarui', 'Menyambung ulang ke $newUrl…');
   }
 
   @override
@@ -434,7 +464,10 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Text('Pengaturan Akuarium', style: theme.textTheme.titleMedium),
+                  Text(
+                    'Pengaturan Akuarium',
+                    style: theme.textTheme.titleMedium,
+                  ),
                   const SizedBox(height: 14),
                   TextField(
                     controller: _nameCtrl,
@@ -445,9 +478,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                   const SizedBox(height: 12),
                   TextField(
                     controller: _descCtrl,
-                    decoration: const InputDecoration(
-                      labelText: 'Deskripsi',
-                    ),
+                    decoration: const InputDecoration(labelText: 'Deskripsi'),
                   ),
                   const SizedBox(height: 12),
                   TextField(
@@ -458,7 +489,10 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                     ),
                   ),
                   const Divider(height: 28),
-                  Text('Ambang Batas Sensor', style: theme.textTheme.titleMedium),
+                  Text(
+                    'Ambang Batas Sensor',
+                    style: theme.textTheme.titleMedium,
+                  ),
                   const SizedBox(height: 4),
                   Text(
                     'Sesuaikan batas default ini dengan kebutuhan spesies ikan Anda.',
@@ -633,9 +667,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                   ),
                   const SizedBox(height: 16),
                   AppButton(
-                    label: _savingSettings
-                        ? 'Menyimpan…'
-                        : 'Simpan Pengaturan',
+                    label: _savingSettings ? 'Menyimpan…' : 'Simpan Pengaturan',
                     icon: Icons.check_rounded,
                     variant: AppButtonVariant.primary,
                     expand: true,

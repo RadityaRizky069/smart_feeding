@@ -98,3 +98,7 @@ final sessionStoreProvider = Provider<SessionStore>(
     'sessionStoreProvider harus di-override di main()',
   ),
 );
+
+/// Dinaikkan saat sesi lokal dibersihkan paksa (mis. HTTP 401) agar
+/// `authStatusProvider`/RootGate langsung kembali ke halaman login.
+final sessionRevisionProvider = StateProvider<int>((_) => 0);

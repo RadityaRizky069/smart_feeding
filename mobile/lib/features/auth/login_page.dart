@@ -11,7 +11,11 @@ import 'auth_controller.dart';
 
 /// Layar masuk AquaSense — selaras 1:1 dengan gaya Liquid Glass Web V6/V7.
 class LoginPage extends ConsumerStatefulWidget {
-  const LoginPage({super.key});
+  const LoginPage({super.key, this.connectionError, this.onRetry});
+
+  /// Pesan kegagalan koneksi dari RootGate (mis. backend belum berjalan).
+  final String? connectionError;
+  final VoidCallback? onRetry;
 
   @override
   ConsumerState<LoginPage> createState() => _LoginPageState();
@@ -94,7 +98,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                   ),
                   const SizedBox(height: 6),
                   Text(
-                    'Emulator: http://10.0.2.2:8080 • HP Fisik: http://<IP-PC>:8080',
+                    'Emulator: http://10.0.2.2:8081 • HP Fisik: http://<IP-PC>:8081',
                     style: Theme.of(ctx).textTheme.bodySmall,
                   ),
                   const SizedBox(height: 14),
@@ -103,16 +107,15 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                     keyboardType: TextInputType.url,
                     decoration: const InputDecoration(
                       labelText: 'Base URL',
-                      hintText: 'http://10.0.2.2:8080',
+                      hintText: 'http://10.0.2.2:8081',
                     ),
                   ),
                   if (err != null) ...[
                     const SizedBox(height: 8),
                     Text(
                       err!,
-                      style: Theme.of(ctx).textTheme.bodySmall?.copyWith(
-                        color: Theme.of(ctx).colorScheme.error,
-                      ),
+                      style: Theme.of(ctx).textTheme.bodySmall
+                          ?.copyWith(color: Theme.of(ctx).colorScheme.error),
                     ),
                   ],
                   const SizedBox(height: 18),
@@ -166,6 +169,63 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.stretch,
                   children: [
+                    if (widget.connectionError != null) ...[
+                      Container(
+                        padding: const EdgeInsets.all(14),
+                        decoration: BoxDecoration(
+                          color: theme.colorScheme.error.withValues(
+                            alpha: 0.10,
+                          ),
+                          borderRadius: BorderRadius.circular(16),
+                          border: Border.all(
+                            color: theme.colorScheme.error.withValues(
+                              alpha: 0.35,
+                            ),
+                          ),
+                        ),
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Row(
+                              children: [
+                                Icon(
+                                  Icons.cloud_off_outlined,
+                                  size: 18,
+                                  color: theme.colorScheme.error,
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    'Koneksi ke server gagal',
+                                    style: theme.textTheme.titleSmall?.copyWith(
+                                      color: theme.colorScheme.error,
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                            const SizedBox(height: 6),
+                            Text(
+                              widget.connectionError!,
+                              style: theme.textTheme.bodySmall,
+                            ),
+                            if (widget.onRetry != null) ...[
+                              const SizedBox(height: 10),
+                              Align(
+                                alignment: Alignment.centerRight,
+                                child: AppButton(
+                                  label: 'Coba Lagi',
+                                  variant: AppButtonVariant.normal,
+                                  small: true,
+                                  onPressed: widget.onRetry,
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 14),
+                    ],
                     Center(
                       child: Container(
                         width: 60,
@@ -306,10 +366,7 @@ class _LoginPageState extends ConsumerState<LoginPage> {
                                 color: theme.colorScheme.onSurfaceVariant,
                               ),
                               const SizedBox(width: 6),
-                              Text(
-                                baseUrl,
-                                style: theme.textTheme.labelSmall,
-                              ),
+                              Text(baseUrl, style: theme.textTheme.labelSmall),
                               const SizedBox(width: 6),
                               Icon(
                                 Icons.edit_outlined,

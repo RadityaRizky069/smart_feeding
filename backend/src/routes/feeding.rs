@@ -188,6 +188,9 @@ pub async fn manual_feed(
     State(state): State<AppState>,
     Json(req): Json<ManualFeedRequest>,
 ) -> AppResult<Json<CommandResponse>> {
+    // Serialisasi dengan start water change agar pengecekan status silang
+    // dan eksekusi perintah tidak bisa disusupi perintah lain (TOCTOU).
+    let _gate = state.automation_gate.lock().await;
     let adapter = state.active_adapter().await;
     let wc_state = state.water_change.current_state().await;
 

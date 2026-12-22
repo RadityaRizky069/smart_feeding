@@ -112,6 +112,13 @@ pub fn validate_water_change_precheck(
         ));
     }
 
+    if input.target_level < drain_stop_level {
+        return Err(format!(
+            "Target level air ({:.1}%) tidak boleh lebih rendah dari level berhenti kuras ({:.1}%).",
+            input.target_level, drain_stop_level
+        ));
+    }
+
     Ok(WaterChangePlan {
         initial_level: reading.water_level,
         drain_stop_level: (drain_stop_level * 10.0).round() / 10.0,
@@ -393,6 +400,26 @@ mod tests {
         input.feeding_state = FeedingRunState::Feeding;
         let err = validate_water_change_precheck(&input).unwrap_err();
         assert!(err.contains("pakan"));
+    }
+
+    #[test]
+    fn water_change_precheck_rejects_target_below_drain_stop() {
+        let now = Utc::now();
+        let mut input = base_precheck(now);
+        // initial 86%, change 25% → drain_stop 61%; target 55% berada di bawahnya.
+        input.target_level = 55.0;
+        let err = validate_water_change_precheck(&input).unwrap_err();
+        assert!(err.contains("berhenti kuras"));
+    }
+
+    #[test]
+    fn water_change_precheck_accepts_target_equal_to_drain_stop() {
+        let now = Utc::now();
+        let mut input = base_precheck(now);
+        input.target_level = 61.0;
+        let plan = validate_water_change_precheck(&input).expect("target == drain_stop valid");
+        assert_eq!(plan.drain_stop_level, 61.0);
+        assert_eq!(plan.target_fill_level, 61.0);
     }
 
     #[test]

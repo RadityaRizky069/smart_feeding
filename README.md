@@ -136,6 +136,8 @@ Saat dijalankan pertama kali:
 | `GET` | `/api/sensors/history?period=1h\|6h\|24h\|7d` | Riwayat telemetri sensor | Publik |
 | `GET` | `/api/devices` | Daftar perangkat & status publik MQTT | Publik |
 | `POST` | `/api/devices/mqtt/test` | Uji koneksi broker MQTT sebelum Hardware Mode | Bearer |
+| `GET` | `/api/devices/mqtt/simulator` | Status simulator perangkat virtual | Publik |
+| `POST` | `/api/devices/mqtt/simulator` | Aktif/nonaktifkan simulator perangkat virtual | Bearer |
 | `POST` | `/api/devices/mode` | Pindah Simulation / Hardware Mode | Bearer |
 | `POST` | `/api/simulator/reset` | Reset state simulasi ke kondisi awal optimal | Bearer |
 | `GET` | `/api/feeding/status` | Status feeder, kuota harian & log terbaru | Publik |
@@ -158,6 +160,80 @@ Saat dijalankan pertama kali:
 
 ---
 
+## Kontrak Topik MQTT (Hardware Mode)
+
+Backend membuka **satu sesi persisten** ke broker (client ID `{MQTT_CLIENT_ID}-hub`,
+keep-alive 15 detik, reconnect otomatis dengan backoff 1→30 detik) lalu subscribe
+topik perangkat. Pengujian koneksi dari UI memakai client ID terpisah
+(`{MQTT_CLIENT_ID}-probe`) sehingga tidak mengganggu sesi utama.
+
+Semua topik berakar pada `{MQTT_TOPIC_PREFIX}` (default `aquasense/devices`)
+dengan `device_id` = `AQ-IOT-001`:
+
+| Topik | Arah | Payload |
+| --- | --- | --- |
+| `…/AQ-IOT-001/cmd/feed` | backend → ESP | `{"command_id","portion_grams","timestamp"}` (QoS 1) |
+| `…/AQ-IOT-001/cmd/drain_pump` | backend → ESP | `{"command_id","active":true\|false,"timestamp"}` |
+| `…/AQ-IOT-001/cmd/fill_pump` | backend → ESP | `{"command_id","active":true\|false,"timestamp"}` |
+| `…/AQ-IOT-001/cmd/emergency_stop` | backend → ESP | `{"stop":true,"timestamp"}` — mematikan semua pompa |
+| `…/AQ-IOT-001/telemetry` | ESP → backend | Data sensor (contoh di bawah) |
+| `…/AQ-IOT-001/status` | ESP → backend | `online` / `offline` (teks polos atau JSON), idealnya via **LWT retain** |
+| `…/AQ-IOT-001/ack` | ESP → backend | Konfirmasi perintah berdasarkan `command_id` |
+
+### Contoh payload `telemetry`
+
+```json
+{
+  "device_id": "AQ-IOT-001",
+  "temperature": 27.4,
+  "ph": 7.2,
+  "water_level": 86.5,
+  "turbidity": 11.1,
+  "dissolved_oxygen": 6.4,
+  "leak_detected": false,
+  "sensor_error": false,
+  "drain_pump_active": false,
+  "fill_pump_active": false
+}
+```
+
+- **Wajib**: `temperature` (−20…80), `ph` (0…14), `water_level` (0…100).
+- **Opsional**: `turbidity` (0…4000), `dissolved_oxygen` (0…30), `leak_detected`,
+  `sensor_error`, serta status pompa — status pompa hanya ditimpa bila field-nya dikirim.
+- Pesan dengan nilai di luar rentang, JSON rusak, atau `device_id` asing
+  **ditolak** (diabaikan + log warning), bukan diproses sebagian.
+
+### Contoh payload `ack`
+
+```json
+{
+  "command_id": "0f0f…uuid",
+  "accepted": true,
+  "message": "servo berputar 90°",
+  "drain_pump_active": false,
+  "fill_pump_active": true
+}
+```
+
+- `command_id` wajib agar bisa dicocokkan dengan perintah yang sedang menunggu.
+- Alias yang diterima: `commandId`, `ok`/`success` (pengganti `accepted`),
+  `reason` (pengganti `message`).
+- Backend menunggu ack maksimal `MQTT_ACK_TIMEOUT_MS` (default **3000 ms**);
+  set `0` untuk mode tanpa konfirmasi. Ack penolakan (`accepted:false`) memicu
+  notifikasi kritis + activity log **"Perintah Ditolak Perangkat"**.
+
+### Aturan status online/offline
+
+Perangkat dianggap **online** (gerbang otomasi + badge UI) hanya bila terpenuhi
+sekaligus: sesi hub ke broker aktif, broker terverifikasi, telemetri terakhir
+berumur ≤ **30 detik**, dan topik `status` tidak menyatakan `offline`.
+Perubahan `devices.connection_status` disinkronkan oleh loop watchdog tiap
+5 detik dan dibarengi notifikasi saat perangkat tersambung/terputus.
+Bila `connection_status` ≠ `online`, seluruh perintah aktuator ditolak oleh
+lapisan keselamatan backend.
+
+---
+
 ## Pemeriksaan & Pengujian
 
 ```powershell
@@ -170,6 +246,112 @@ cargo test --workspace
 # Format kode Rust
 cargo fmt --all
 ```
+
+---
+
+## Kontrak MQTT untuk Perangkat Fisik (ESP32)
+
+Backend membuka **satu sesi persisten** ke broker dan otomatis menyambung ulang (backoff 1s → 30s). Semua topik memakai prefix `MQTT_TOPIC_PREFIX` (default `aquasense/devices`) dan device ID tetap `AQ-IOT-001`.
+
+### Topik
+
+| Arah | Topik | Keterangan |
+| --- | --- | --- |
+| Backend → perangkat | `aquasense/devices/AQ-IOT-001/cmd/feed` | Perintah pakan (QoS 1) |
+| Backend → perangkat | `aquasense/devices/AQ-IOT-001/cmd/drain_pump` | Pompa kuras on/off |
+| Backend → perangkat | `aquasense/devices/AQ-IOT-001/cmd/fill_pump` | Pompa isi on/off |
+| Backend → perangkat | `aquasense/devices/AQ-IOT-001/cmd/emergency_stop` | Matikan semua aktuator |
+| Perangkat → backend | `aquasense/devices/AQ-IOT-001/telemetry` | Pembacaan sensor, kirim tiap **2 detik** |
+| Perangkat → backend | `aquasense/devices/AQ-IOT-001/status` | `{"online":true/false}` — pakai sebagai **LWT** saat putus |
+| Perangkat → backend | `aquasense/devices/AQ-IOT-001/ack` | Konfirmasi hasil perintah |
+
+### Payload perintah (diterima perangkat)
+
+```jsonc
+// cmd/feed
+{ "command_id": "uuid", "portion_grams": 3.5, "timestamp": "2026-12-14T05:30:00+00:00" }
+
+// cmd/drain_pump dan cmd/fill_pump
+{ "command_id": "uuid", "active": true, "timestamp": "2026-12-14T05:30:00+00:00" }
+
+// cmd/emergency_stop
+{ "stop": true, "timestamp": "2026-12-14T05:30:00+00:00" }
+```
+
+### Payload telemetry (dikirim perangkat)
+
+`recorded_at` dari perangkat **diabaikan** — backend selalu memakai waktu server agar pemeriksaan kesegaran data konsisten.
+
+```jsonc
+{
+  "device_id": "AQ-IOT-001",        // opsional; nilai lain akan ditolak
+  "temperature": 27.4,              // wajib, -20..80 °C
+  "ph": 7.2,                        // wajib, 0..14
+  "water_level": 86.5,              // wajib, 0..100 %
+  "turbidity": 11.1,                // opsional, 0..4000 NTU
+  "dissolved_oxygen": 7.5,          // opsional, 0..30 mg/L
+  "leak_detected": false,           // opsional, default false
+  "sensor_error": false,            // opsional, default false
+  "drain_pump_active": false,       // opsional; JANGAN dikirim bila tidak dipantau
+  "fill_pump_active": false         // opsional; JANGAN dikirim bila tidak dipantau
+}
+```
+
+Nilai di luar rentang akan **ditolak** dan dicatat sebagai peringatan — dashboard lalu menganggap data usang dan otomasi diblokir (gagal ke arah aman).
+
+### Payload ack (dikirim perangkat)
+
+```jsonc
+{ "command_id": "uuid", "action": "feed", "accepted": true,  "message": "pakan terdispenser" }
+{ "command_id": "uuid", "action": "feed", "accepted": false, "message": "servo macet" }
+```
+
+Alias yang diterima: `commandId`, `ok`/`success` menggantikan `accepted`, `reason` menggantikan `message`.
+
+### Aturan main
+
+- **Client ID perangkat harus berbeda** dari `MQTT_CLIENT_ID` backend (`aquasense-hub-01`). Backend memakai `aquasense-hub-01-hub` (sesi utama) dan `aquasense-hub-01-probe` (uji koneksi).
+- Interval telemetry **≤ 30 detik** (`MAX_SENSOR_FRESHNESS_SECS`). Lebih dari itu water change selalu gagal di `PRE_CHECK` dengan alasan sensor usang.
+- Perangkat **wajib** mempublikasikan ack; timeout tunggu default **3000 ms** (`MQTT_ACK_TIMEOUT_MS`, set `0` untuk menonaktifkan). Bila tidak ada ack, perintah dianggap gagal.
+- Interlock backend menolak `fill_pump` selama `drain_pump` aktif dan sebaliknya. Firmware tetap wajib menerapkan interlock yang sama secara lokal.
+- Mode simulasi **tidak** membutuhkan broker. Hardware Mode hanya bisa diaktifkan setelah **Uji Koneksi MQTT** berhasil.
+
+### Simulator Perangkat Virtual (uji Hardware Mode tanpa ESP32)
+
+Backend dapat menjalankan **perangkat tiruan** yang benar-benar lewat broker — bukan
+jalur khusus — sehingga seluruh rantai `backend → broker → perangkat → ack → backend`
+bisa diuji tanpa perangkat keras. Simulator memakai client ID `{MQTT_CLIENT_ID}-device`
+(berbeda dari sesi hub `-hub` dan probe `-probe`), subscribe `{prefix}/{device}/cmd/#`,
+mempublikasikan `telemetry` tiap 2 detik, `status` sebagai birth message **dan** LWT,
+serta `ack` untuk setiap perintah.
+
+Aturan yang diterapkan firmware tiruan (semua ditolak dengan `accepted:false`):
+
+- `feed` — `portion_grams` wajib ada dan berada di rentang `0.5–50 g`; feeder masih
+  berjalan → porsi berikutnya ditolak.
+- `drain_pump` / `fill_pump` — interlock saling menolak, `fill_pump` juga ditolak saat
+  `leak_detected` atau level air `≥ 98%`.
+- `emergency_stop` — mematikan semua aktuator.
+- aksi yang tidak dikenal — ditolak, tidak dieksekusi.
+
+**Mengaktifkan:**
+
+```powershell
+# Lewat environment (ikut nyala setiap boot)
+# .env -> MQTT_DEVICE_SIM_ENABLED=true
+
+# Lewat API (tersimpan di database, dipulihkan saat boot berikutnya)
+curl -X POST http://127.0.0.1:8080/api/devices/mqtt/simulator `
+     -H "Authorization: Bearer <token>" -H "Content-Type: application/json" `
+     -d '{\"enabled\":true}'
+```
+
+`GET /api/devices/mqtt/simulator` mengembalikan `enabled` (preferensi tersimpan),
+`running` (sesi MQTT hidup), status pompa, level air, dan waktu telemetri terakhir.
+
+> Simulator **nonaktif secara default** agar tidak berebut device ID dengan ESP32
+> sungguhan. Jangan mengaktifkannya bersamaan dengan perangkat fisik yang memakai
+> topik `AQ-IOT-001` yang sama.
 
 ---
 

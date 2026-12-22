@@ -8,6 +8,7 @@ import '../../core/config/app_config.dart';
 import '../../models/dashboard.dart';
 import '../../models/enums.dart';
 import '../../models/ws_event.dart';
+import '../notifications/notifications_page.dart';
 import 'realtime_providers.dart';
 
 /// Klien realtime AquaSense — meniru `start_realtime_client()`
@@ -22,6 +23,8 @@ class RealtimeService {
 
   bool _disposed = false;
   bool _started = false;
+  bool _active = false;
+  int _generation = 0;
   int _backoffMs = 1500;
   DateTime? _lastSensorRx;
   Timer? _staleTimer;
@@ -31,33 +34,63 @@ class RealtimeService {
   void start() {
     if (_started || _disposed) return;
     _started = true;
-    _connectLoop();
+    _active = true;
+    _backoffMs = 1500;
+    final runId = ++_generation;
+    _connectLoop(runId);
     _staleTimer = Timer.periodic(
       const Duration(seconds: 3),
       (_) => _checkStale(),
     );
   }
 
+  /// Putuskan koneksi dan hentikan loop reconnect (dipanggil saat logout).
+  /// [start] boleh dipanggil lagi setelah login berikutnya.
+  void stop() {
+    if (_disposed) return;
+    _started = false;
+    _active = false;
+    _generation++;
+    _staleTimer?.cancel();
+    _staleTimer = null;
+    _wakeUp();
+    _closeChannel();
+    _ref.read(wsConnectedProvider.notifier).state = false;
+    _ref.read(dataStaleProvider.notifier).state = true;
+  }
+
   void dispose() {
     _disposed = true;
     _staleTimer?.cancel();
     _staleTimer = null;
-    _wake?.complete();
+    _wakeUp();
+    _closeChannel();
   }
 
   /// Putuskan koneksi sekarang agar percobaan berikutnya memakai base URL
   /// baru — dipanggil saat [baseUrlProvider] berubah (lihat realtimeProvider).
   void forceReconnect() {
-    if (_disposed) return;
+    if (_disposed || !_active) return;
     _backoffMs = 1500;
-    _wake?.complete(); // lewati sisa jeda backoff
+    _wakeUp(); // lewati sisa jeda backoff
+    _closeChannel();
+  }
+
+  void _wakeUp() {
+    final wake = _wake;
+    if (wake != null && !wake.isCompleted) {
+      wake.complete();
+    }
+  }
+
+  void _closeChannel() {
     final ch = _channel;
-    if (ch != null) {
-      try {
-        ch.sink.close();
-      } catch (_) {
-        // sudah tertutup
-      }
+    _channel = null;
+    if (ch == null) return;
+    try {
+      ch.sink.close();
+    } catch (_) {
+      // sudah tertutup
     }
   }
 
@@ -70,8 +103,9 @@ class RealtimeService {
     _set(feedingProvider, dash.feeding);
     _set(waterChangeProvider, dash.waterChange);
     _ref.read(unreadCountProvider.notifier).state = dash.unreadNotifications;
-    _ref.read(themeModeProvider.notifier).state =
-        dash.settings.theme == 'light' ? ThemeMode.light : ThemeMode.dark;
+    _ref.read(themeModeProvider.notifier).state = dash.settings.theme == 'light'
+        ? ThemeMode.light
+        : ThemeMode.dark;
     _ref.read(reduceMotionProvider.notifier).state = dash.settings.reduceMotion;
     if (dash.latestSensor != null) {
       _lastSensorRx = DateTime.now();
@@ -81,35 +115,41 @@ class RealtimeService {
 
   // ── Koneksi ────────────────────────────────────────────
 
-  Future<void> _connectLoop() async {
-    while (!_disposed) {
+  bool _isActiveRun(int runId) =>
+      !_disposed && _active && runId == _generation;
+
+  Future<void> _connectLoop(int runId) async {
+    while (_isActiveRun(runId)) {
       WebSocketChannel? channel;
       try {
         final url = AppConfig.wsUrl(_ref.read(baseUrlProvider));
         channel = WebSocketChannel.connect(Uri.parse(url));
         _channel = channel;
         await channel.ready;
+        if (!_isActiveRun(runId)) break;
 
         _ref.read(wsConnectedProvider.notifier).state = true;
         _backoffMs = 1500;
 
         await for (final raw in channel.stream) {
-          if (_disposed) break;
+          if (!_isActiveRun(runId)) break;
           if (raw is! String) continue;
           final event = WsEvent.tryParse(raw);
           if (event != null) _handleEvent(event);
         }
 
         // Stream selesai (server menutup).
-        _ref.read(wsConnectedProvider.notifier).state = false;
-        _ref.read(dataStaleProvider.notifier).state = true;
+        if (_isActiveRun(runId)) {
+          _ref.read(wsConnectedProvider.notifier).state = false;
+          _ref.read(dataStaleProvider.notifier).state = true;
+        }
       } catch (_) {
-        if (!_disposed) {
+        if (_isActiveRun(runId)) {
           _ref.read(wsConnectedProvider.notifier).state = false;
           _ref.read(dataStaleProvider.notifier).state = true;
         }
       } finally {
-        _channel = null;
+        if (identical(_channel, channel)) _channel = null;
         try {
           await channel?.sink.close();
         } catch (_) {
@@ -117,8 +157,9 @@ class RealtimeService {
         }
       }
 
-      if (_disposed) break;
+      if (!_isActiveRun(runId)) break;
       await _backoffDelay(_backoffMs);
+      if (!_isActiveRun(runId)) break;
       _backoffMs = (_backoffMs * 2).clamp(1500, 8000);
     }
   }
@@ -133,12 +174,12 @@ class RealtimeService {
         wake.future,
       ]);
     } finally {
-      _wake = null;
+      if (identical(_wake, wake)) _wake = null;
     }
   }
 
   void _checkStale() {
-    if (_disposed) return;
+    if (_disposed || !_active) return;
     final connected = _ref.read(wsConnectedProvider);
     final last = _lastSensorRx;
     final stale =
@@ -200,6 +241,8 @@ class RealtimeService {
             'Status Feeder',
             message,
           );
+          // Ambil ulang snapshot agar cooldown & riwayat pakan langsung akurat.
+          _ref.read(dashboardRefreshTickProvider.notifier).state++;
         }
 
       case WaterChangeStatusEvent(
@@ -244,6 +287,8 @@ class RealtimeService {
       case NotificationEvent(:final item):
         _ref.read(unreadCountProvider.notifier).state =
             _ref.read(unreadCountProvider) + 1;
+        // Daftar notifikasi di halaman Notifikasi ikut diperbarui real-time.
+        _ref.invalidate(notificationsProvider);
         _toast(
           switch (item.severity) {
             'critical' => ToastKind.danger,
