@@ -1,11 +1,10 @@
 use aquasense_shared::{
     ActivityLogItem, ApiErrorBody, AquascapeLayoutResponse, AuthStatusResponse, CommandResponse,
-    DashboardResponse, DeviceInfo, DevicesResponse, FeedingSchedule, FeedingStatusResponse,
-    LoginRequest, LoginResponse, ManualFeedRequest, MqttTestResponse, NotificationsResponse,
-    SaveAquascapeRequest, SensorHistoryResponse, StartWaterChangeRequest, StopWaterChangeRequest,
-    SwitchModeRequest, SystemSettings, ToggleAutomationRequest, UpdateSettingsRequest,
-    UpsertFeedingScheduleRequest, UpsertWaterChangeScheduleRequest, WaterChangeLiveStatus,
-    WaterChangeSchedule,
+    DashboardResponse, DevicesResponse, FeedingSchedule, FeedingStatusResponse, LoginRequest,
+    LoginResponse, ManualFeedRequest, NotificationsResponse, SaveAquascapeRequest,
+    SensorHistoryResponse, StartWaterChangeRequest, StopWaterChangeRequest, SystemSettings,
+    ToggleAutomationRequest, UpdateSettingsRequest, UpsertFeedingScheduleRequest,
+    WaterChangeLiveStatus,
 };
 use gloo_net::http::{Request, Response};
 use serde::{de::DeserializeOwned, Serialize};
@@ -111,27 +110,28 @@ pub async fn fetch_dashboard() -> Result<DashboardResponse, String> {
     get_json("/api/dashboard", None).await
 }
 
+pub async fn fetch_latest_sensor() -> Result<Option<aquasense_shared::SensorReading>, String> {
+    get_json("/api/sensors/latest", None).await
+}
+
 pub async fn fetch_sensor_history(period: &str) -> Result<SensorHistoryResponse, String> {
-    get_json(&format!("/api/sensors/history?period={}", period), None).await
+    let response = Request::get(&format!("/api/sensors/history?period={period}"))
+        .send()
+        .await
+        .map_err(|e| format!("Riwayat sensor tidak dapat dimuat: {e}"))?;
+    // A running pre-upgrade backend only supports hourly snapshots. The
+    // chart still applies the 10-minute cutoff after merging live samples.
+    if period == "10m" && response.status() == 400 {
+        return get_json("/api/sensors/history?period=1h", None).await;
+    }
+    if period == "recent" && response.status() == 400 {
+        return get_json("/api/sensors/history?period=24h", None).await;
+    }
+    parse_response(response).await
 }
 
 pub async fn fetch_devices() -> Result<DevicesResponse, String> {
     get_json("/api/devices", None).await
-}
-
-pub async fn test_mqtt(token: &str) -> Result<MqttTestResponse, String> {
-    empty_mut_req("POST", "/api/devices/mqtt/test", Some(token)).await
-}
-
-pub async fn switch_device_mode(
-    token: &str,
-    req: &SwitchModeRequest,
-) -> Result<DeviceInfo, String> {
-    send_json("POST", "/api/devices/mode", req, Some(token)).await
-}
-
-pub async fn reset_simulator(token: &str) -> Result<CommandResponse, String> {
-    empty_mut_req("POST", "/api/simulator/reset", Some(token)).await
 }
 
 pub async fn fetch_feeding_status() -> Result<FeedingStatusResponse, String> {
@@ -195,41 +195,6 @@ pub async fn toggle_auto_feeding(
 
 pub async fn fetch_water_change_status() -> Result<WaterChangeLiveStatus, String> {
     get_json("/api/water-change/status", None).await
-}
-
-pub async fn fetch_water_change_schedules() -> Result<Vec<WaterChangeSchedule>, String> {
-    get_json("/api/water-change/schedules", None).await
-}
-
-pub async fn create_water_change_schedule(
-    token: &str,
-    req: &UpsertWaterChangeScheduleRequest,
-) -> Result<WaterChangeSchedule, String> {
-    send_json("POST", "/api/water-change/schedules", req, Some(token)).await
-}
-
-pub async fn update_water_change_schedule(
-    token: &str,
-    id: &str,
-    req: &UpsertWaterChangeScheduleRequest,
-) -> Result<WaterChangeSchedule, String> {
-    send_json(
-        "PUT",
-        &format!("/api/water-change/schedules/{}", id),
-        req,
-        Some(token),
-    )
-    .await
-}
-
-pub async fn delete_water_change_schedule(token: &str, id: &str) -> Result<(), String> {
-    let _: serde_json::Value = empty_mut_req(
-        "DELETE",
-        &format!("/api/water-change/schedules/{}", id),
-        Some(token),
-    )
-    .await?;
-    Ok(())
 }
 
 pub async fn start_water_change(

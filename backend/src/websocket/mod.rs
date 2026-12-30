@@ -39,30 +39,12 @@ async fn handle_socket(socket: WebSocket, state: AppState) {
     let mut rx = state.ws_hub.subscribe();
 
     // Send initial snapshot immediately upon connect
-    if let Ok(device) = crate::models::get_primary_device(&state.pool).await {
-        if let Ok(json) = serde_json::to_string(&WsEvent::DeviceStatus(device.clone())) {
-            let _ = sender.send(Message::Text(json.into())).await;
-        }
-        if let Ok(Some(sensor)) = crate::models::get_latest_sensor(&state.pool, &device.id).await {
-            if let Ok(json) = serde_json::to_string(&WsEvent::SensorUpdate(sensor)) {
-                let _ = sender.send(Message::Text(json.into())).await;
-            }
-        }
+    let mut snapshot = vec![WsEvent::DeviceStatus(state.device().await)];
+    if let Some(sensor) = state.display_sensor().await {
+        snapshot.push(WsEvent::SensorUpdate(sensor));
     }
-
-    let wc_snap = state.water_change.snapshot(&state.pool).await;
-    if let Ok(wc) = wc_snap {
-        let ev = WsEvent::WaterChangeStatus {
-            state: wc.state,
-            progress_percent: wc.progress_percent,
-            current_water_level: wc.current_water_level,
-            target_water_level: wc.target_water_level,
-            drain_pump_active: wc.drain_pump_active,
-            fill_pump_active: wc.fill_pump_active,
-            is_simulated: wc.is_simulated,
-            message: wc.status_message,
-        };
-        if let Ok(json) = serde_json::to_string(&ev) {
+    for event in snapshot {
+        if let Ok(json) = serde_json::to_string(&event) {
             let _ = sender.send(Message::Text(json.into())).await;
         }
     }

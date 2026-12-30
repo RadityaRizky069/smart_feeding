@@ -134,7 +134,7 @@ pub fn FeedingPage() -> impl IntoView {
                     store.push_toast(
                         "success",
                         "Jadwal Tersimpan",
-                        "Jadwal pemberian pakan berhasil disimpan ke database.",
+                        "Jadwal pemberian pakan berhasil disimpan.",
                     );
                     editing_id.set(None);
                     form_label.set("Pakan Tambahan".to_string());
@@ -289,7 +289,7 @@ pub fn FeedingPage() -> impl IntoView {
                                                 {if is_feeding { "Feeder sedang menabur pakan" } else { "Feeder dalam status siaga" }}
                                             </span>
                                             <span class="text-xs muted">
-                                                "Perintah dilindungi ID unik, jeda cooldown, dan batas harian backend."
+                                                "ThingSpeak mengirim sudut 90° untuk semua porsi. Jeda minimal 16 detik. Berat aktual bergantung pada kalibrasi servo."
                                             </span>
                                         </div>
                                         {is_feeding.then(|| view! {
@@ -634,14 +634,14 @@ pub fn FeedingPage() -> impl IntoView {
                 <div class="col" style="gap: 16px;">
                     <p class="text-sm">
                         {move || format!(
-                            "Perintah pemberian pakan porsi {} ({:.1} gram) akan dikirim melalui backend Rust dan dicatat ke database.",
+                            "Perintah pemberian pakan porsi {} ({:.1} gram) akan dikirim melalui ThingSpeak.",
                             portion_size.get(),
                             portion_grams.get()
                         )}
                     </p>
                     <div class="safety-banner">
                         <Icon name="shield" size=18 />
-                        <span>"Pada Simulation Mode, feeder hanya disimulasikan secara visual dan tidak mengaktifkan perangkat fisik."</span>
+                        <span>"Perintah ini dapat menggerakkan servo fisik ke 90°. Sudut sama untuk semua porsi."</span>
                     </div>
                     <div class="row" style="justify-content: flex-end;">
                         <button class="btn" type="button" on:click=move |_| confirm_open.set(false)>"Batal"</button>

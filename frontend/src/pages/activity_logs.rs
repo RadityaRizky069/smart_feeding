@@ -40,7 +40,7 @@ pub fn ActivityLogsPage() -> impl IntoView {
                 <div>
                     <h1 class="page-title">"Activity Logs"</h1>
                     <p class="page-subtitle">
-                        "Catatan audit seluruh aktivitas feeding, pergantian air, peringatan sensor, status perangkat, dan sistem langsung dari SQLite."
+                        "Aktivitas pakan dan peringatan sensor sejak server dinyalakan."
                     </p>
                 </div>
                 <button class="btn btn-sm" type="button" on:click=move |_| fetch()>

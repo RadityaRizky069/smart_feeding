@@ -659,6 +659,53 @@ html[data-theme="light"] .progress-fill {
 }
 
 /* Charts */
+.sensor-history {
+  gap: 16px;
+  min-width: 0;
+}
+
+.sensor-plots {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px;
+}
+
+.sensor-plot {
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-rows: auto 1fr;
+  gap: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.sensor-plot .plot-key {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+}
+
+.sensor-plot .chart-svg { min-width: 0; }
+.sensor-plot .chart-tooltip {
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  padding: 9px 12px;
+  font-size: .78rem;
+}
+.sensor-plot .chart-tooltip .row { flex-wrap: wrap; }
+.sensor-plot .chart-tooltip strong { font-weight: 500; }
+.sensor-plot .empty-state { min-height: 180px; }
+.sensor-history .tab-btn.active { background: var(--glass-frosted-bg-hover); }
+
+@media (max-width: 1120px) {
+  .sensor-plots { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 540px) {
+  .sensor-plot .section-title { gap: 6px; font-size: .94rem; }
+  .sensor-history .tab-btn { padding: 0 10px; }
+  .sensor-plot .chart-svg text { font-size: 16px; }
+}
+
 .chart-container {
   width: 100%;
   overflow-x: auto;

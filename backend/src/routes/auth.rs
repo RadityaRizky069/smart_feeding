@@ -19,7 +19,7 @@ pub async fn status(
         .map(str::trim);
 
     let user = match token {
-        Some(t) if !t.is_empty() => validate_session_token(&state.pool, t).await?,
+        Some(t) if !t.is_empty() => validate_session_token(&state, t).await?,
         _ => None,
     };
 
@@ -35,7 +35,7 @@ pub async fn login(
     Json(req): Json<LoginRequest>,
 ) -> AppResult<Json<LoginResponse>> {
     let res = authenticate_user(
-        &state.pool,
+        &state,
         &req.username,
         &req.password,
         state.config.session_ttl_hours,
@@ -51,7 +51,7 @@ pub async fn demo_login(State(state): State<AppState>) -> AppResult<Json<LoginRe
         ));
     }
     let res = authenticate_user(
-        &state.pool,
+        &state,
         &state.config.demo_username,
         &state.config.demo_password,
         state.config.session_ttl_hours,
@@ -70,7 +70,7 @@ pub async fn logout(
         .and_then(|s| s.strip_prefix("Bearer "))
         .map(str::trim)
     {
-        revoke_session(&state.pool, token).await?;
+        revoke_session(&state, token).await?;
     }
     Ok(Json(serde_json::json!({ "ok": true })))
 }

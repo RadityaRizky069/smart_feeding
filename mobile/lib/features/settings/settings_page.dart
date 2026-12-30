@@ -7,7 +7,6 @@ import '../../core/network/aquasense_api.dart';
 import '../../core/storage/session_store.dart';
 import '../../core/theme/app_tokens.dart';
 import '../../models/device.dart';
-import '../../models/enums.dart';
 import '../../models/settings.dart';
 import '../../shared/widgets/app_button.dart';
 import '../../shared/widgets/glass_card.dart';
@@ -53,7 +52,6 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
 
   bool _hydrated = false;
   bool _savingSettings = false;
-  bool _busyDevice = false;
   Future<void> _appearanceSync = Future.value();
 
   @override
@@ -211,59 +209,6 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
     }
   }
 
-  Future<void> _testMqtt() async {
-    if (_busyDevice) return;
-    setState(() => _busyDevice = true);
-    try {
-      final res = await ref.read(aquasenseApiProvider).testMqtt();
-      ref.invalidate(devicesProvider);
-      _toast(
-        res.verified ? ToastKind.success : ToastKind.warning,
-        'Uji Koneksi MQTT',
-        res.message,
-      );
-    } on ApiFailure catch (e) {
-      _toast(ToastKind.danger, 'Uji MQTT Gagal', e.message);
-    } finally {
-      if (mounted) setState(() => _busyDevice = false);
-    }
-  }
-
-  Future<void> _switchMode(DeviceMode mode) async {
-    if (_busyDevice) return;
-    setState(() => _busyDevice = true);
-    try {
-      final dev = await ref.read(aquasenseApiProvider).switchDeviceMode(mode);
-      ref.read(deviceProvider.notifier).state = dev;
-      ref.invalidate(devicesProvider);
-      _toast(
-        ToastKind.success,
-        'Mode Perangkat',
-        mode == DeviceMode.simulation
-            ? 'Beralih ke Simulation Mode.'
-            : 'Beralih ke Hardware Mode.',
-      );
-    } on ApiFailure catch (e) {
-      _toast(ToastKind.danger, 'Gagal Mengubah Mode', e.message);
-    } finally {
-      if (mounted) setState(() => _busyDevice = false);
-    }
-  }
-
-  Future<void> _resetSimulator() async {
-    if (_busyDevice) return;
-    setState(() => _busyDevice = true);
-    try {
-      final res = await ref.read(aquasenseApiProvider).resetSimulator();
-      ref.invalidate(dashboardProvider);
-      _toast(ToastKind.success, 'Simulator', res.message);
-    } on ApiFailure catch (e) {
-      _toast(ToastKind.danger, 'Gagal Reset Simulator', e.message);
-    } finally {
-      if (mounted) setState(() => _busyDevice = false);
-    }
-  }
-
   Future<void> _editBaseUrl(String current) async {
     final controller = TextEditingController(text: current);
     String? error;
@@ -372,6 +317,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
         ref.watch(settingsProvider) ??
         ref.watch(dashboardProvider).valueOrNull?.settings;
     final devicesAsync = ref.watch(devicesProvider);
+    final liveDevice = ref.watch(deviceProvider);
 
     if (settings != null && !_hydrated) {
       _hydrateFrom(settings);
@@ -681,7 +627,7 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
             const SizedBox(height: 16),
           ],
 
-          // ── 3. Device & MQTT Management ──
+          // ── 3. ESP32 dan ThingSpeak ──
           GlassCard(
             variant: GlassVariant.frosted,
             padding: const EdgeInsets.all(20),
@@ -697,81 +643,22 @@ class _SettingsPageState extends ConsumerState<SettingsPage> {
                 style: theme.textTheme.bodySmall,
               ),
               data: (resp) {
-                final dev = resp.devices.isNotEmpty ? resp.devices.first : null;
-                final isSim = dev?.mode != DeviceMode.hardware;
+                final dev = liveDevice ?? (resp.devices.isNotEmpty ? resp.devices.first : null);
                 return Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                      children: [
-                        Text(
-                          'Perangkat IoT & MQTT',
-                          style: theme.textTheme.titleMedium,
-                        ),
-                        StatusBadge(
-                          label: isSim ? 'SIMULASI' : 'HARDWARE',
-                          tone: isSim ? StatusTone.neutral : StatusTone.success,
-                        ),
-                      ],
-                    ),
+                    Text('ESP32 · ThingSpeak', style: theme.textTheme.titleMedium),
                     const SizedBox(height: 12),
-                    if (dev != null) ...[
-                      _InfoRow(label: 'Perangkat', value: dev.name),
-                      const Divider(height: 16),
-                      _InfoRow(label: 'Device ID', value: dev.id),
-                      const Divider(height: 16),
-                      _InfoRow(
-                        label: 'Firmware',
-                        value: dev.firmwareVersion ?? '—',
-                      ),
-                      const Divider(height: 16),
-                    ],
+                    _InfoRow(label: 'Channel', value: resp.channelId.toString()),
+                    const Divider(height: 16),
                     _InfoRow(
-                      label: 'Broker MQTT',
-                      value: '${resp.mqtt.brokerHost}:${resp.mqtt.brokerPort}',
+                      label: 'Status sensor',
+                      value: dev?.isOnline == true ? 'Online' : 'Offline',
                     ),
                     const Divider(height: 16),
-                    _InfoRow(label: 'Status MQTT', value: resp.mqtt.status),
-                    const SizedBox(height: 14),
-                    Wrap(
-                      spacing: 8,
-                      runSpacing: 8,
-                      children: [
-                        AppButton(
-                          label: 'Mode Simulasi',
-                          variant: isSim
-                              ? AppButtonVariant.primary
-                              : AppButtonVariant.normal,
-                          small: true,
-                          onPressed: _busyDevice
-                              ? null
-                              : () => _switchMode(DeviceMode.simulation),
-                        ),
-                        AppButton(
-                          label: 'Mode Hardware',
-                          variant: !isSim
-                              ? AppButtonVariant.primary
-                              : AppButtonVariant.normal,
-                          small: true,
-                          onPressed: _busyDevice
-                              ? null
-                              : () => _switchMode(DeviceMode.hardware),
-                        ),
-                        AppButton(
-                          label: 'Uji MQTT',
-                          small: true,
-                          onPressed: _busyDevice ? null : _testMqtt,
-                        ),
-                        if (isSim)
-                          AppButton(
-                            label: 'Reset Simulator',
-                            variant: AppButtonVariant.ghost,
-                            small: true,
-                            onPressed: _busyDevice ? null : _resetSimulator,
-                          ),
-                      ],
-                    ),
+                    _InfoRow(label: 'Pembaruan', value: '${resp.pollIntervalSecs} detik'),
+                    const Divider(height: 16),
+                    _InfoRow(label: 'Servo pakan', value: 'Field 7 · 90°'),
                   ],
                 );
               },

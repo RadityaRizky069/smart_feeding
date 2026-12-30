@@ -17,8 +17,8 @@ import 'dashboard_provider.dart';
 /// Overview — replika 1:1 dari `frontend/src/pages/overview.rs` (AquaSense V7):
 /// 1. Header nama akuarium + tombol Edit Aquarium
 /// 2. Visualisasi Aquascape 60 FPS + Aquascape Studio interaktif
-/// 3. Unified Breathable Metric Shelf (Temperature, pH, Water Level)
-/// 4. Dua kartu otomatisasi (Automatic Feeding & Automatic Water Change)
+/// 3. Enam sensor ThingSpeak
+/// 4. Kontrol pakan dan informasi channel
 class DashboardPage extends ConsumerStatefulWidget {
   const DashboardPage({super.key});
 
@@ -28,7 +28,6 @@ class DashboardPage extends ConsumerStatefulWidget {
 
 class _DashboardPageState extends ConsumerState<DashboardPage> {
   bool _togglingFeed = false;
-  bool _togglingWater = false;
 
   void _toast(ToastKind kind, String title, String body) {
     ref.read(toastProvider.notifier).state = AppToast(
@@ -60,28 +59,6 @@ class _DashboardPageState extends ConsumerState<DashboardPage> {
     }
   }
 
-  Future<void> _toggleAutoWater() async {
-    final wc = ref.read(waterChangeProvider);
-    if (wc == null || _togglingWater) return;
-    setState(() => _togglingWater = true);
-    try {
-      final next = !wc.autoEnabled;
-      final updated = await ref
-          .read(aquasenseApiProvider)
-          .toggleWaterChangeAuto(next);
-      ref.read(waterChangeProvider.notifier).state = updated;
-      _toast(
-        ToastKind.success,
-        'Automatic Water Change',
-        next ? 'Diaktifkan.' : 'Dinonaktifkan.',
-      );
-    } on ApiFailure catch (e) {
-      _toast(ToastKind.danger, 'Gagal Mengubah Status', e.message);
-    } finally {
-      if (mounted) setState(() => _togglingWater = false);
-    }
-  }
-
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
@@ -91,7 +68,6 @@ class _DashboardPageState extends ConsumerState<DashboardPage> {
     final sensor = ref.watch(latestSensorProvider);
     final settings = ref.watch(settingsProvider) ?? dash.valueOrNull?.settings;
     final feeding = ref.watch(feedingProvider);
-    final wc = ref.watch(waterChangeProvider);
     final stale = ref.watch(dataStaleProvider);
     final reduceMotion = ref.watch(reduceMotionProvider);
 
@@ -105,7 +81,6 @@ class _DashboardPageState extends ConsumerState<DashboardPage> {
 
     final error = dash.error;
     final temp = sensor?.temperature;
-    final ph = sensor?.ph;
     final wl = sensor?.waterLevel;
 
     final tMin = settings?.tempMin ?? 25.0;
@@ -115,14 +90,6 @@ class _DashboardPageState extends ConsumerState<DashboardPage> {
         : (temp < tMin || temp > tMax)
         ? (StatusTone.warning, 'Di Luar Batas')
         : (StatusTone.success, 'Normal');
-
-    final pMin = settings?.phMin ?? 6.5;
-    final pMax = settings?.phMax ?? 7.8;
-    final (pTone, pLabel) = ph == null
-        ? (StatusTone.neutral, 'Menunggu Data')
-        : (ph < pMin || ph > pMax)
-        ? (StatusTone.warning, 'Peringatan')
-        : (StatusTone.success, 'Stabil');
 
     final wMin = settings?.waterLevelMin ?? 70.0;
     final wMax = settings?.waterLevelMax ?? 95.0;
@@ -140,12 +107,6 @@ class _DashboardPageState extends ConsumerState<DashboardPage> {
 
     final feedNextTxt = feeding?.nextSchedule != null
         ? 'Jadwal berikutnya ${feeding!.nextSchedule!.timeHhmm}'
-        : 'Belum ada jadwal aktif';
-
-    final wcSubtitle = (wc != null && wc.state.isActive)
-        ? '${wc.state.label} (${wc.progressPercent.toStringAsFixed(0)}%)'
-        : wc?.nextSchedule != null
-        ? 'Jadwal berikutnya ${wc!.nextSchedule!.timeHhmm} (${wc.nextSchedule!.targetChangePercent.toStringAsFixed(0)}%)'
         : 'Belum ada jadwal aktif';
 
     return RefreshIndicator(
@@ -290,7 +251,7 @@ class _DashboardPageState extends ConsumerState<DashboardPage> {
           ),
           const SizedBox(height: 20),
 
-          // 2. Unified Breathable Liquid Glass Metric Shelf (Temperature, pH, Water Level)
+          // 2. Enam sensor ThingSpeak
           GlassCard(
             variant: GlassVariant.frosted,
             padding: EdgeInsets.zero,
@@ -307,14 +268,21 @@ class _DashboardPageState extends ConsumerState<DashboardPage> {
                     statusTone: tTone,
                   ),
                   _HairlineDivider(isDark: isDark),
-                  _MetricShelfCell(
-                    label: 'pH',
-                    value: ph?.toStringAsFixed(2) ?? '--',
-                    unit: '',
-                    statusLabel: pLabel,
-                    statusTone: pTone,
-                  ),
-                  _HairlineDivider(isDark: isDark),
+                  for (final item in [
+                    ('TDS', sensor?.tds, 'ppm'),
+                    ('Turbidity', sensor?.turbidity, '%'),
+                    ('Soil Moisture', sensor?.soilMoisture, '%'),
+                    ('Berat', sensor?.weight, 'g'),
+                  ]) ...[
+                    _MetricShelfCell(
+                      label: item.$1,
+                      value: item.$2?.toStringAsFixed(1) ?? 'N/A',
+                      unit: item.$3,
+                      statusLabel: item.$2 == null ? 'N/A' : 'Terbaca',
+                      statusTone: item.$2 == null ? StatusTone.neutral : StatusTone.success,
+                    ),
+                    _HairlineDivider(isDark: isDark),
+                  ],
                   _MetricShelfCell(
                     label: 'Water Level',
                     value: wl?.toStringAsFixed(1) ?? '--',
@@ -377,51 +345,12 @@ class _DashboardPageState extends ConsumerState<DashboardPage> {
           ),
           const SizedBox(height: 14),
 
-          // 4. Automatic Water Change Card
           GlassCard(
             variant: GlassVariant.frosted,
             padding: const EdgeInsets.all(20),
-            child: Column(
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Text(
-                      'Automatic Water Change',
-                      style: theme.textTheme.titleMedium,
-                    ),
-                    LiquidSwitch(
-                      value: wc?.autoEnabled ?? false,
-                      semanticLabel: 'Aktifkan Automatic Water Change',
-                      onChanged: _togglingWater
-                          ? null
-                          : (_) => _toggleAutoWater(),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 16),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                  children: [
-                    Expanded(
-                      child: Text(
-                        wcSubtitle,
-                        style: theme.textTheme.bodySmall,
-                        overflow: TextOverflow.ellipsis,
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    AppButton(
-                      label: 'Atur Air',
-                      variant: AppButtonVariant.primary,
-                      small: true,
-                      onPressed: () =>
-                          ref.read(shellNavIndexProvider.notifier).state = 3,
-                    ),
-                  ],
-                ),
-              ],
+            child: Text(
+              'ThingSpeak · ESP32\nSensor diperbarui melalui server AquaSense. Kontrol pompa tidak tersedia di channel ini.',
+              style: theme.textTheme.bodyMedium,
             ),
           ),
         ],

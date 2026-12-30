@@ -3,6 +3,7 @@ use uuid::Uuid;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct ChartPoint {
+    pub recorded_at: chrono::DateTime<chrono::Utc>,
     pub label: String,
     pub value: f64,
     pub timestamp: String,
@@ -11,7 +12,9 @@ pub struct ChartPoint {
 /// Grafik SVG minimalis dengan garis halus, cyan soft glow, grid tipis, dan tooltip interaktif.
 #[component]
 pub fn SvgLineChart(
+    title: &'static str,
     points: Signal<Vec<ChartPoint>>,
+    live_end: Signal<Option<chrono::DateTime<chrono::Utc>>>,
     unit: Signal<String>,
     color: Signal<String>,
     empty_message: &'static str,
@@ -24,10 +27,10 @@ pub fn SvgLineChart(
     let glow_id = format!("aqLineGlow-{chart_uid}");
 
     view! {
-        <div class="col" style="gap: 8px;">
+        <div class="col" style="gap: 8px;" on:mouseleave=move |_| selected_idx.set(None)>
             {move || {
                 let pts = points.get();
-                if pts.len() < 2 {
+                if pts.is_empty() {
                     return view! {
                         <div class="empty-state">
                             <div style="font-weight: 600;">{empty_message}</div>
@@ -36,10 +39,10 @@ pub fn SvgLineChart(
                     }.into_any();
                 }
 
-                let width = 760.0_f64;
-                let height = 220.0_f64;
-                let pad_l = 46.0_f64;
-                let pad_r = 18.0_f64;
+                let width = 500.0_f64;
+                let height = 214.0_f64;
+                let pad_l = 56.0_f64;
+                let pad_r = 42.0_f64;
                 let pad_t = 18.0_f64;
                 let pad_b = 30.0_f64;
                 let plot_w = width - pad_l - pad_r;
@@ -47,17 +50,22 @@ pub fn SvgLineChart(
 
                 let mut min_v = pts.iter().map(|p| p.value).fold(f64::INFINITY, f64::min);
                 let mut max_v = pts.iter().map(|p| p.value).fold(f64::NEG_INFINITY, f64::max);
-                let spread = (max_v - min_v).max(0.5);
-                min_v -= spread * 0.15;
-                max_v += spread * 0.15;
+                let padding = ((max_v - min_v) * 0.12).max(0.3);
+                min_v = if min_v >= 0.0 { (min_v - padding).max(0.0) } else { min_v - padding };
+                max_v += padding;
                 let range = (max_v - min_v).max(0.1);
 
                 let n = pts.len();
+                let end = live_end.get();
                 let coords: Vec<(f64, f64)> = pts
                     .iter()
                     .enumerate()
                     .map(|(i, p)| {
-                        let x = pad_l + (i as f64 / (n - 1) as f64) * plot_w;
+                        let x = if let Some(now) = end {
+                            let age = (now - p.recorded_at).num_milliseconds() as f64;
+                            pad_l + (1.0 - age / 600_000.0).clamp(0.0, 1.0) * plot_w
+                        } else if n == 1 { pad_l + plot_w / 2.0 }
+                            else { pad_l + (i as f64 / (n - 1) as f64) * plot_w };
                         let y = pad_t + (1.0 - (p.value - min_v) / range) * plot_h;
                         (x, y)
                     })
@@ -99,15 +107,13 @@ pub fn SvgLineChart(
                 let active_pt = pts[active_idx].clone();
                 let (ax, _ay) = coords[active_idx];
 
-                // Label x-axis: tampilkan 5 label merata
-                let x_label_indices: Vec<usize> = (0..5)
-                    .map(|k| ((n - 1) * k) / 4)
-                    .collect();
+                // Time continues advancing during gaps, without synthetic samples.
+                let labels = if end.is_some() { 3 } else { n.min(3) };
 
                 view! {
                     <div>
                         <div class="chart-container">
-                            <svg class="chart-svg" viewBox="0 0 760 220" role="img" aria-label="Grafik Riwayat Sensor">
+                            <svg class="chart-svg" viewBox="0 0 500 214" role="img" aria-label=format!("Grafik {title} ({unit_str})")>
                                 <defs>
                                     <linearGradient id=area_id.clone() x1="0" y1="0" x2="0" y2="1">
                                         <stop offset="0%" stop-color=stroke_col.clone() stop-opacity="0.32"/>
@@ -139,8 +145,8 @@ pub fn SvgLineChart(
                                                 x=format!("{:.1}", pad_l - 8.0)
                                                 y=format!("{:.1}", y + 4.0)
                                                 text-anchor="end"
-                                                font-size="11"
-                                                fill="#9EB5C5"
+                                                font-size="14"
+                                                fill="var(--text-secondary)"
                                             >
                                                 {format!("{:.1}", val)}
                                             </text>
@@ -181,7 +187,11 @@ pub fn SvgLineChart(
                                     view! {
                                         <g
                                             style="cursor: pointer;"
-                                            on:mouseenter=move |_| selected_idx.set(Some(i))
+                                            on:mouseenter=move |_| {
+                                                if selected_idx.get_untracked() != Some(i) {
+                                                    selected_idx.set(Some(i));
+                                                }
+                                            }
                                             on:click=move |_| selected_idx.set(Some(i))
                                         >
                                             <circle cx=format!("{:.1}", x) cy=format!("{:.1}", y) r="11" fill="transparent"/>
@@ -198,16 +208,21 @@ pub fn SvgLineChart(
                                 }).collect_view()}
 
                                 // X-axis time labels
-                                {x_label_indices.into_iter().map(|idx| {
-                                    let (x, _) = coords[idx];
-                                    let lbl = pts[idx].label.clone();
+                                {(0..labels).map(|k| {
+                                    let (x, lbl) = if let Some(now) = end {
+                                        let t = now - chrono::Duration::seconds(300 * (2 - k) as i64);
+                                        (pad_l + plot_w * k as f64 / 2.0, crate::pages::fmt_time_short(t))
+                                    } else {
+                                        let idx = (n - 1) * k / (labels - 1).max(1);
+                                        (coords[idx].0, pts[idx].label.clone())
+                                    };
                                     view! {
                                         <text
                                             x=format!("{:.1}", x)
                                             y=format!("{:.1}", height - 6.0)
                                             text-anchor="middle"
-                                            font-size="10.5"
-                                            fill="#9EB5C5"
+                                            font-size="14"
+                                            fill="var(--text-secondary)"
                                         >
                                             {lbl}
                                         </text>
@@ -219,7 +234,7 @@ pub fn SvgLineChart(
                         <div class="chart-tooltip">
                             <div class="row" style="gap: 10px;">
                                 <span style=format!("width: 10px; height: 10px; border-radius: 50%; background: {}; display: inline-block;", stroke_col)></span>
-                                <span class="muted">"Titik Terpilih:"</span>
+                                <span class="muted">{if active_idx + 1 == n { "Terbaru" } else { "Titik terpilih" }}</span>
                                 <strong style="color: var(--text-primary);">{active_pt.timestamp}</strong>
                             </div>
                             <div style="font-weight: 700; color: var(--text-primary); font-size: 0.98rem;">

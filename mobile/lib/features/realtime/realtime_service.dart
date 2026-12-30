@@ -5,8 +5,10 @@ import 'package:material_ui/material_ui.dart';
 import 'package:web_socket_channel/web_socket_channel.dart';
 
 import '../../core/config/app_config.dart';
+import '../../core/network/aquasense_api.dart';
 import '../../models/dashboard.dart';
 import '../../models/enums.dart';
+import '../../models/sensor.dart';
 import '../../models/ws_event.dart';
 import '../notifications/notifications_page.dart';
 import 'realtime_providers.dart';
@@ -14,7 +16,7 @@ import 'realtime_providers.dart';
 /// Klien realtime AquaSense — meniru `start_realtime_client()`
 /// di frontend/src/ws.rs:
 /// - reconnect loop dengan backoff 1,5s → ×2 → maks 8s (reset saat tersambung)
-/// - penanda stale: cek tiap 3 detik, usang jika >15s tanpa `sensor_update`
+/// - penanda stale: cek tiap 3 detik, usang setelah 60s untuk ThingSpeak, 15s lainnya tanpa `sensor_update`
 /// - setiap event diterapkan ke provider state + memunculkan toast
 class RealtimeService {
   RealtimeService(this._ref);
@@ -28,6 +30,8 @@ class RealtimeService {
   int _backoffMs = 1500;
   DateTime? _lastSensorRx;
   Timer? _staleTimer;
+  Timer? _fallbackTimer;
+  bool _fetchingLatest = false;
   WebSocketChannel? _channel;
   Completer<void>? _wake;
 
@@ -38,6 +42,10 @@ class RealtimeService {
     _backoffMs = 1500;
     final runId = ++_generation;
     _connectLoop(runId);
+    _fallbackTimer = Timer.periodic(
+      const Duration(seconds: 10),
+      (_) => _recoverSensor(runId),
+    );
     _staleTimer = Timer.periodic(
       const Duration(seconds: 3),
       (_) => _checkStale(),
@@ -51,6 +59,7 @@ class RealtimeService {
     _started = false;
     _active = false;
     _generation++;
+    _fallbackTimer?.cancel();
     _staleTimer?.cancel();
     _staleTimer = null;
     _wakeUp();
@@ -61,6 +70,7 @@ class RealtimeService {
 
   void dispose() {
     _disposed = true;
+    _fallbackTimer?.cancel();
     _staleTimer?.cancel();
     _staleTimer = null;
     _wakeUp();
@@ -70,7 +80,11 @@ class RealtimeService {
   /// Putuskan koneksi sekarang agar percobaan berikutnya memakai base URL
   /// baru — dipanggil saat [baseUrlProvider] berubah (lihat realtimeProvider).
   void forceReconnect() {
-    if (_disposed || !_active) return;
+    if (_disposed) return;
+    _lastSensorRx = null;
+    _set(latestSensorProvider, null);
+    _set(recentSensorsProvider, const <SensorReading>[]);
+    if (!_active) return;
     _backoffMs = 1500;
     _wakeUp(); // lewati sisa jeda backoff
     _closeChannel();
@@ -94,10 +108,47 @@ class RealtimeService {
     }
   }
 
+  Future<void> _recoverSensor(int runId) async {
+    if (!_isActiveRun(runId) || _fetchingLatest) return;
+    final last = _lastSensorRx;
+    if (_ref.read(wsConnectedProvider) && last != null &&
+        DateTime.now().difference(last).inSeconds < 25) return;
+    _fetchingLatest = true;
+    final api = _ref.read(aquasenseApiProvider);
+    try {
+      final reading = await api.latestSensor();
+      if (_isActiveRun(runId) && reading != null &&
+          identical(api, _ref.read(aquasenseApiProvider))) {
+        _handleEvent(SensorUpdateEvent(reading));
+      }
+    } catch (_) {
+      // Keep the last real reading visible until the backend is reachable.
+    } finally {
+      _fetchingLatest = false;
+    }
+  }
+
+  bool _recordSensor(SensorReading reading) {
+    final current = _ref.read(latestSensorProvider);
+    final at = reading.recordedAt;
+    if (at == null || current?.id == reading.id) return false;
+    final previous = current?.recordedAt;
+    if (previous != null && (at.isBefore(previous) ||
+        (at.isAtSameMomentAs(previous) && reading.id <= current!.id))) {
+      return false;
+    }
+    _lastSensorRx = at;
+    final rows = [..._ref.read(recentSensorsProvider), reading];
+    if (rows.length > 48) rows.removeAt(0);
+    _set(recentSensorsProvider, rows);
+    _set(latestSensorProvider, reading);
+    return true;
+  }
+
   /// Terapkan snapshot GET /api/dashboard sebagai nilai awal state.
   void applyDashboard(DashboardResponse dash) {
     if (_disposed) return;
-    _set(latestSensorProvider, dash.latestSensor);
+    if (dash.latestSensor != null) _recordSensor(dash.latestSensor!);
     _set(deviceProvider, dash.device);
     _set(settingsProvider, dash.settings);
     _set(feedingProvider, dash.feeding);
@@ -107,10 +158,7 @@ class RealtimeService {
         ? ThemeMode.light
         : ThemeMode.dark;
     _ref.read(reduceMotionProvider.notifier).state = dash.settings.reduceMotion;
-    if (dash.latestSensor != null) {
-      _lastSensorRx = DateTime.now();
-      _ref.read(dataStaleProvider.notifier).state = false;
-    }
+    _checkStale();
   }
 
   // ── Koneksi ────────────────────────────────────────────
@@ -180,13 +228,12 @@ class RealtimeService {
 
   void _checkStale() {
     if (_disposed || !_active) return;
-    final connected = _ref.read(wsConnectedProvider);
     final last = _lastSensorRx;
+    final cloud = _ref.read(deviceProvider)?.mode == DeviceMode.thingspeak;
     final stale =
-        !connected ||
         last == null ||
-        DateTime.now().difference(last) > const Duration(seconds: 15);
-    if (stale) _ref.read(dataStaleProvider.notifier).state = true;
+        DateTime.now().difference(last) > Duration(seconds: cloud ? 60 : 15);
+    _ref.read(dataStaleProvider.notifier).state = stale;
   }
 
   // ── Penanganan event ───────────────────────────────────
@@ -194,9 +241,8 @@ class RealtimeService {
   void _handleEvent(WsEvent event) {
     switch (event) {
       case SensorUpdateEvent(:final reading):
-        _lastSensorRx = DateTime.now();
-        _ref.read(dataStaleProvider.notifier).state = false;
-        _ref.read(latestSensorProvider.notifier).state = reading;
+        if (!_recordSensor(reading)) return;
+        _checkStale();
 
         // Level air ikut diperbarui (sama dengan ws.rs).
         final wc = _ref.read(waterChangeProvider);
@@ -214,7 +260,14 @@ class RealtimeService {
         }
 
       case DeviceStatusEvent(:final device):
+        final previous = _ref.read(deviceProvider)?.mode;
         _ref.read(deviceProvider.notifier).state = device;
+        if (previous != null && previous != device.mode) {
+          _lastSensorRx = null;
+          _ref.read(latestSensorProvider.notifier).state = null;
+          _ref.read(dataStaleProvider.notifier).state = true;
+          _ref.read(dashboardRefreshTickProvider.notifier).state++;
+        }
 
       case FeedingStatusEvent(
         :final runState,

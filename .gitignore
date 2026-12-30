@@ -1,6 +1,8 @@
 /target
 /dist
 /data
+/database_local/*
+!/database_local/README.md
 /.taste-skill
 *.db
 *.db-shm

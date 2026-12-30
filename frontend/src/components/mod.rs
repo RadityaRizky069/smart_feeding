@@ -8,4 +8,5 @@ pub mod navbar;
 pub mod sensor_card;
 pub mod sidebar;
 pub mod status_badge;
+pub mod thingspeak;
 pub mod toast;

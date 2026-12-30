@@ -58,70 +58,20 @@ class DeviceInfo {
   );
 }
 
-/// `MqttPublicConfig` — ringkasan koneksi broker (informasi, bukan kredensial).
-class MqttPublicConfig {
-  const MqttPublicConfig({
-    required this.brokerHost,
-    required this.brokerPort,
-    required this.clientId,
-    required this.topicPrefix,
-    required this.credentialsConfigured,
-    required this.verified,
-    required this.status,
-    required this.notice,
+class DevicesResponse {
+  const DevicesResponse({
+    required this.devices,
+    required this.channelId,
+    required this.pollIntervalSecs,
   });
 
-  final String brokerHost;
-  final int brokerPort;
-  final String clientId;
-  final String topicPrefix;
-  final bool credentialsConfigured;
-  final bool verified;
-  final String status;
-  final String notice;
-
-  factory MqttPublicConfig.fromJson(Map<String, dynamic> j) => MqttPublicConfig(
-    brokerHost: str0(j['broker_host']),
-    brokerPort: int0(j['broker_port']),
-    clientId: str0(j['client_id']),
-    topicPrefix: str0(j['topic_prefix']),
-    credentialsConfigured: bool0(j['credentials_configured']),
-    verified: bool0(j['verified']),
-    status: str0(j['status']),
-    notice: str0(j['notice']),
-  );
-}
-
-/// `DevicesResponse` — GET /api/devices.
-class DevicesResponse {
-  const DevicesResponse({required this.devices, required this.mqtt});
-
   final List<DeviceInfo> devices;
-  final MqttPublicConfig mqtt;
+  final int channelId;
+  final int pollIntervalSecs;
 
   factory DevicesResponse.fromJson(Map<String, dynamic> j) => DevicesResponse(
     devices: mapList(j['devices']).map(DeviceInfo.fromJson).toList(),
-    mqtt: MqttPublicConfig.fromJson(
-      (j['mqtt'] as Map?)?.cast<String, dynamic>() ?? const {},
-    ),
-  );
-}
-
-/// `MqttTestResponse` — POST /api/devices/mqtt/test.
-class MqttTestResponse {
-  const MqttTestResponse({
-    required this.connected,
-    required this.verified,
-    required this.message,
-  });
-
-  final bool connected;
-  final bool verified;
-  final String message;
-
-  factory MqttTestResponse.fromJson(Map<String, dynamic> j) => MqttTestResponse(
-    connected: bool0(j['connected']),
-    verified: bool0(j['verified']),
-    message: str0(j['message']),
+    channelId: int0(j['channel_id']),
+    pollIntervalSecs: int0(j['poll_interval_secs']),
   );
 }

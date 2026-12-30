@@ -1,11 +1,20 @@
 /// Enum dari `shared/src/models.rs` — nilai wire mengikuti serialisasi serde.
 enum DeviceMode {
   simulation,
-  hardware;
+  hardware,
+  thingspeak;
 
-  static DeviceMode fromWire(String s) => s.toLowerCase() == 'hardware'
-      ? DeviceMode.hardware
-      : DeviceMode.simulation;
+  static DeviceMode fromWire(String s) => switch (s.toLowerCase()) {
+    'hardware' => DeviceMode.hardware,
+    'thingspeak' => DeviceMode.thingspeak,
+    _ => DeviceMode.simulation,
+  };
+
+  String get label => switch (this) {
+    DeviceMode.simulation => 'Simulasi',
+    DeviceMode.hardware => 'MQTT Hardware',
+    DeviceMode.thingspeak => 'ThingSpeak',
+  };
 
   String get wire => name;
 }

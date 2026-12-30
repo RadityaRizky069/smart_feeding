@@ -1,3 +1,5 @@
+import 'dart:async';
+
 import 'package:fl_chart/fl_chart.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:material_ui/material_ui.dart';
@@ -5,24 +7,26 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/network/aquasense_api.dart';
 import '../../core/theme/app_tokens.dart';
 import '../../core/utils/time_fmt.dart';
-import '../../models/enums.dart';
 import '../../models/sensor.dart';
 import '../../shared/widgets/glass_card.dart';
 import '../../shared/widgets/status_badge.dart';
 import '../dashboard/dashboard_provider.dart';
 import '../realtime/realtime_providers.dart';
 
-final sensorHistoryPeriodProvider = StateProvider<String>((_) => '24h');
+final sensorHistoryPeriodProvider = StateProvider<String>((_) => '10m');
+final _liveTick = StreamProvider.autoDispose<int>((_) =>
+    Stream.periodic(const Duration(seconds: 5), (tick) => tick));
 
-final sensorHistoryProvider = FutureProvider<SensorHistoryResponse>((ref) {
+final sensorHistoryProvider = FutureProvider.autoDispose<SensorHistoryResponse>((ref) {
   final period = ref.watch(sensorHistoryPeriodProvider);
   ref.watch(dashboardRefreshTickProvider);
-  return ref.read(aquasenseApiProvider).sensorHistory(period);
+  ref.watch(deviceProvider.select((d) => d?.mode));
+  final timer = Timer(const Duration(minutes: 2), ref.invalidateSelf);
+  ref.onDispose(timer.cancel);
+  return ref.watch(aquasenseApiProvider).sensorHistory(period);
 });
 
-/// Monitoring — port 1:1 dari `frontend/src/pages/monitoring.rs`:
-/// Kartu semua sensor (Suhu, pH, Level Air, Kekeruhan, DO jika tersedia,
-/// Konektivitas) + grafik riwayat interaktif (`fl_chart`) untuk 1h / 6h / 24h / 7d.
+/// Live sensor updates are merged locally, independent of HTTP history.
 class MonitoringPage extends ConsumerStatefulWidget {
   const MonitoringPage({super.key});
 
@@ -31,19 +35,14 @@ class MonitoringPage extends ConsumerStatefulWidget {
 }
 
 class _MonitoringPageState extends ConsumerState<MonitoringPage> {
-  String _metric = 'temp'; // temp | ph | water
+  String _metric = 'water';
 
   static const _periods = <(String, String)>[
+    ('10m', 'Live 10 Menit'),
     ('1h', '1 Jam'),
     ('6h', '6 Jam'),
     ('24h', '24 Jam'),
     ('7d', '7 Hari'),
-  ];
-
-  static const _metrics = <(String, String, String)>[
-    ('temp', 'Temperature', '°C'),
-    ('ph', 'pH Level', ''),
-    ('water', 'Water Level', '%'),
   ];
 
   @override
@@ -56,18 +55,30 @@ class _MonitoringPageState extends ConsumerState<MonitoringPage> {
         ref.watch(settingsProvider) ??
         ref.watch(dashboardProvider).valueOrNull?.settings;
     final period = ref.watch(sensorHistoryPeriodProvider);
+    if (period == '10m') ref.watch(_liveTick);
+    final now = DateTime.now();
     final historyAsync = ref.watch(sensorHistoryProvider);
+    final snapshot = historyAsync.valueOrNull;
+    final readings = chartReadings(
+      snapshot?.period == period ? snapshot!.readings : const <SensorReading>[],
+      ref.watch(recentSensorsProvider),
+      period,
+      now,
+    );
 
+    const metrics = [
+      ('temp', 'Suhu', '°C'),
+      ('tds', 'TDS', 'ppm'),
+      ('turbidity', 'Turbidity', '%'),
+      ('water', 'Level Air', '%'),
+      ('soil', 'Soil Moisture', '%'),
+      ('weight', 'Berat', 'g'),
+    ];
+    final activeMetric = metrics.any((m) => m.$1 == _metric) ? _metric : 'temp';
     final temp = sensor?.temperature;
-    final ph = sensor?.ph;
     final wl = sensor?.waterLevel;
     final turb = sensor?.turbidity;
-    final doVal = sensor?.dissolvedOxygen;
-    final isSim =
-        sensor?.isSimulated ?? (device?.mode == DeviceMode.simulation);
-
     final tStatus = _rangeStatus(temp, settings?.tempMin ?? 25, settings?.tempMax ?? 29);
-    final pStatus = _rangeStatus(ph, settings?.phMin ?? 6.5, settings?.phMax ?? 7.8);
     final wStatus = _rangeStatus(wl, settings?.waterLevelMin ?? 70, settings?.waterLevelMax ?? 95);
 
     return RefreshIndicator(
@@ -94,12 +105,11 @@ class _MonitoringPageState extends ConsumerState<MonitoringPage> {
                   ],
                 ),
               ),
-              if (isSim)
-                const StatusBadge(
-                  label: 'SIMULASI',
-                  tone: StatusTone.neutral,
-                  dot: false,
-                ),
+              const StatusBadge(
+                label: 'ThingSpeak',
+                tone: StatusTone.neutral,
+                dot: false,
+              ),
             ],
           ),
           const SizedBox(height: 18),
@@ -150,16 +160,20 @@ class _MonitoringPageState extends ConsumerState<MonitoringPage> {
                 subtitle:
                     'Rentang ${(settings?.tempMin ?? 25).toStringAsFixed(0)}–${(settings?.tempMax ?? 29).toStringAsFixed(0)} °C',
               ),
-              _SensorCardTile(
-                icon: Icons.science_outlined,
-                title: 'pH Level',
-                value: ph == null ? '--' : ph.toStringAsFixed(2),
-                unit: '',
-                statusLabel: pStatus.$2,
-                statusTone: pStatus.$1,
-                subtitle:
-                    'Rentang ${(settings?.phMin ?? 6.5).toStringAsFixed(1)}–${(settings?.phMax ?? 7.8).toStringAsFixed(1)}',
-              ),
+              for (final item in [
+                  ('TDS', sensor?.tds, 'ppm', Icons.science_outlined),
+                  ('Soil Moisture', sensor?.soilMoisture, '%', Icons.water_drop_outlined),
+                  ('Berat', sensor?.weight, 'g', Icons.scale_outlined),
+                ])
+                  _SensorCardTile(
+                    icon: item.$4,
+                    title: item.$1,
+                    value: item.$2?.toStringAsFixed(1) ?? 'N/A',
+                    unit: item.$3,
+                    statusLabel: item.$2 == null ? 'N/A' : 'Terbaca',
+                    statusTone: item.$2 == null ? StatusTone.neutral : StatusTone.success,
+                    subtitle: 'ThingSpeak',
+                  ),
               _SensorCardTile(
                 icon: Icons.water_drop_outlined,
                 title: 'Water Level',
@@ -176,7 +190,7 @@ class _MonitoringPageState extends ConsumerState<MonitoringPage> {
                 value: (device?.hasTurbiditySensor == false || turb == null)
                     ? '--'
                     : turb.toStringAsFixed(1),
-                unit: 'NTU',
+                unit: '%',
                 statusLabel: turb == null
                     ? 'Tidak Ada'
                     : turb > 25
@@ -191,29 +205,17 @@ class _MonitoringPageState extends ConsumerState<MonitoringPage> {
                     ? 'Sensor tidak terpasang'
                     : 'Kejernihan air',
               ),
-              if (device?.hasDoSensor == true && doVal != null)
-                _SensorCardTile(
-                  icon: Icons.bubble_chart_outlined,
-                  title: 'Dissolved O₂',
-                  value: doVal.toStringAsFixed(1),
-                  unit: 'mg/L',
-                  statusLabel: doVal < 5.0 ? 'Rendah' : 'Baik',
-                  statusTone: doVal < 5.0
-                      ? StatusTone.warning
-                      : StatusTone.success,
-                  subtitle: 'Oksigen terlarut',
-                ),
               _SensorCardTile(
                 icon: Icons.wifi_rounded,
                 title: 'Connectivity',
                 value: device?.isOnline == true ? 'Online' : 'Offline',
                 unit: '',
-                statusLabel: device?.mqttStatus ?? 'simulasi',
+                statusLabel: 'ThingSpeak',
                 statusTone: device?.isOnline == true
                     ? StatusTone.success
                     : StatusTone.danger,
                 subtitle: device?.lastSeen != null
-                    ? 'Terlihat ${fmtDateTime(device!.lastSeen!)}'
+                    ? 'Terlihat ${fmtDateTime(device!.lastSeen!, wib: true)}'
                     : 'Menunggu telemetri',
                 compactValue: true,
               ),
@@ -231,10 +233,10 @@ class _MonitoringPageState extends ConsumerState<MonitoringPage> {
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Text('Riwayat Sensor', style: theme.textTheme.titleMedium),
+                    Expanded(child: Text('Grafik Sensor', style: theme.textTheme.titleMedium)),
                     if (sensor?.recordedAt != null)
                       Text(
-                        fmtDateTime(sensor!.recordedAt!),
+                        fmtSensorTime(sensor!.recordedAt),
                         style: theme.textTheme.labelSmall,
                       ),
                   ],
@@ -246,10 +248,10 @@ class _MonitoringPageState extends ConsumerState<MonitoringPage> {
                   spacing: 8,
                   runSpacing: 8,
                   children: [
-                    for (final m in _metrics)
+                    for (final m in metrics)
                       _GlassFilterPill(
                         label: m.$2,
-                        selected: _metric == m.$1,
+                        selected: activeMetric == m.$1,
                         onTap: () => setState(() => _metric = m.$1),
                       ),
                   ],
@@ -276,32 +278,18 @@ class _MonitoringPageState extends ConsumerState<MonitoringPage> {
 
                 SizedBox(
                   height: 210,
-                  child: historyAsync.when(
-                    loading: () => const Center(
-                      child: CircularProgressIndicator(strokeWidth: 2),
-                    ),
-                    error: (e, _) => Center(
-                      child: Text(
-                        'Gagal memuat grafik: $e',
-                        style: theme.textTheme.bodySmall,
-                      ),
-                    ),
-                    data: (resp) {
-                      if (resp.readings.length < 2) {
-                        return Center(
-                          child: Text(
-                            'Belum cukup data riwayat untuk periode ini.',
-                            style: theme.textTheme.bodySmall,
-                          ),
-                        );
-                      }
-                      return _SensorLineChart(
-                        readings: resp.readings,
-                        metric: _metric,
+                  child: readings.isNotEmpty
+                      ? _SensorLineChart(
+                        readings: readings,
+                        liveEnd: period == '10m' ? now : null,
+                        metric: activeMetric,
                         isDark: isDark,
-                      );
-                    },
-                  ),
+                      )
+                      : Center(child: historyAsync.isLoading
+                          ? const CircularProgressIndicator(strokeWidth: 2)
+                          : Text(historyAsync.hasError
+                              ? 'Riwayat belum tersedia. Menunggu data sensor.'
+                              : 'Menunggu pembacaan sensor dalam periode ini.')),
                 ),
               ],
             ),
@@ -481,21 +469,30 @@ class _GlassFilterPill extends StatelessWidget {
 class _SensorLineChart extends StatelessWidget {
   const _SensorLineChart({
     required this.readings,
+    required this.liveEnd,
     required this.metric,
     required this.isDark,
   });
 
   final List<SensorReading> readings;
+  final DateTime? liveEnd;
   final String metric;
   final bool isDark;
 
-  double _valOf(SensorReading r) => switch (metric) {
+  double? _valOf(SensorReading r) => switch (metric) {
+    'tds' => r.tds,
+    'turbidity' => r.turbidity,
+    'soil' => r.soilMoisture,
+    'weight' => r.weight,
     'ph' => r.ph,
     'water' => r.waterLevel,
     _ => r.temperature,
   };
 
   String _unit() => switch (metric) {
+    'tds' => ' ppm',
+    'turbidity' || 'soil' => '%',
+    'weight' => ' g',
     'ph' => ' pH',
     'water' => '%',
     _ => ' °C',
@@ -504,16 +501,24 @@ class _SensorLineChart extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final spots = <FlSpot>[];
+    final plotted = <SensorReading>[];
     var minY = double.infinity;
     var maxY = -double.infinity;
 
     for (var i = 0; i < readings.length; i++) {
       final y = _valOf(readings[i]);
-      spots.add(FlSpot(i.toDouble(), y));
+      if (y == null) continue;
+      final age = liveEnd?.difference(readings[i].recordedAt!).inMilliseconds;
+      final x = age == null ? i.toDouble() : (600 - age / 1000).clamp(0, 600).toDouble();
+      spots.add(FlSpot(x, y));
+      plotted.add(readings[i]);
       if (y < minY) minY = y;
       if (y > maxY) maxY = y;
     }
 
+    if (spots.isEmpty) {
+      return const Center(child: Text('Menunggu pembacaan sensor.'));
+    }
     final pad = ((maxY - minY) * 0.25).clamp(0.5, 10.0);
     final strokeColor = isDark
         ? const Color(0xE6FFFFFF)
@@ -527,6 +532,8 @@ class _SensorLineChart extends StatelessWidget {
 
     return LineChart(
       LineChartData(
+        minX: liveEnd != null ? 0.0 : spots.length == 1 ? spots.first.x - 1 : null,
+        maxX: liveEnd != null ? 600.0 : spots.length == 1 ? spots.first.x + 1 : null,
         minY: minY - pad,
         maxY: maxY + pad,
         gridData: FlGridData(
@@ -557,9 +564,8 @@ class _SensorLineChart extends StatelessWidget {
                 ? const Color(0xEB181B1F)
                 : const Color(0xF5FFFFFF),
             getTooltipItems: (touchedSpots) => touchedSpots.map((s) {
-              final idx = s.x.round().clamp(0, readings.length - 1);
-              final r = readings[idx];
-              final timeStr = r.recordedAt != null ? fmtDateTime(r.recordedAt!) : '';
+              final r = plotted[s.spotIndex.clamp(0, plotted.length - 1)];
+              final timeStr = fmtSensorTime(r.recordedAt);
               final valStr = metric == 'ph'
                   ? s.y.toStringAsFixed(2)
                   : s.y.toStringAsFixed(1);
@@ -581,7 +587,7 @@ class _SensorLineChart extends StatelessWidget {
             curveSmoothness: 0.32,
             color: strokeColor,
             barWidth: 2.2,
-            dotData: const FlDotData(show: false),
+            dotData: FlDotData(show: spots.length == 1),
             belowBarData: BarAreaData(
               show: true,
               gradient: LinearGradient(

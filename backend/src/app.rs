@@ -1,18 +1,17 @@
-use crate::automation::{feeding::FeedingController, water_change::WaterChangeController};
-use crate::config::AppConfig;
-use crate::device::DeviceAdapter;
-use crate::mqtt::device_sim::MqttDeviceSimulator;
-use crate::mqtt::MqttDeviceAdapter;
-use crate::routes::api_router;
-use crate::services::notification::NotificationService;
-use crate::simulator::SimulatorAdapter;
-use crate::websocket::WsHub;
-use aquasense_shared::DeviceMode;
+use crate::{
+    config::AppConfig,
+    device::{thingspeak::ThingSpeakAdapter, DeviceAdapter},
+    local_db::{LocalDb, FILE},
+    models::{ConfigFile, Runtime},
+    routes::api_router,
+    websocket::WsHub,
+    DEFAULT_DEVICE_ID,
+};
+use aquasense_shared::{DeviceInfo, DeviceMode};
 use axum::Router;
-use sqlx::SqlitePool;
 use std::path::PathBuf;
 use std::sync::Arc;
-use tokio::sync::Mutex;
+use tokio::sync::{Mutex, RwLock};
 use tower_http::compression::CompressionLayer;
 use tower_http::cors::{Any, CorsLayer};
 use tower_http::services::{ServeDir, ServeFile};
@@ -20,48 +19,93 @@ use tower_http::trace::TraceLayer;
 
 #[derive(Clone)]
 pub struct AppState {
+    pub local: Option<LocalDb>,
     pub config: AppConfig,
-    pub pool: SqlitePool,
+    pub prefs: Arc<ConfigFile>,
+    pub runtime: Arc<RwLock<Runtime>>,
     pub ws_hub: WsHub,
-    pub simulator: SimulatorAdapter,
-    pub mqtt: MqttDeviceAdapter,
-    pub mqtt_device_sim: MqttDeviceSimulator,
-    pub feeding: FeedingController,
-    pub water_change: WaterChangeController,
-    pub notifications: NotificationService,
-    /// Menyerialkan validasi silang + start antara feeding dan water change
-    /// sehingga tidak ada celah TOCTOU di antara keduanya.
+    pub thingspeak: ThingSpeakAdapter,
     pub automation_gate: Arc<Mutex<()>>,
+    pub history: Arc<crate::routes::sensors::HistoryCache>,
 }
 
 impl AppState {
-    pub fn new(config: AppConfig, pool: SqlitePool) -> Self {
-        let mqtt = MqttDeviceAdapter::new(config.mqtt.clone());
-        let mqtt_device_sim = MqttDeviceSimulator::new(config.mqtt.clone());
-        Self {
+    pub async fn new(config: AppConfig) -> anyhow::Result<Self> {
+        let path = format!("data/preferences-{}.json", config.thingspeak.channel_id);
+        let local = match LocalDb::open(FILE, config.thingspeak.channel_id).await {
+            Ok(db) => Some(db),
+            Err(e) => {
+                tracing::error!(%e, "SQLite tidak tersedia, tetap membaca ThingSpeak");
+                None
+            }
+        };
+        Self::with_preferences(config, path, local).await
+    }
+
+    pub async fn with_preferences(
+        config: AppConfig,
+        path: impl AsRef<std::path::Path>,
+        local: Option<LocalDb>,
+    ) -> anyhow::Result<Self> {
+        Ok(Self {
+            local,
+            thingspeak: ThingSpeakAdapter::new(config.thingspeak.clone()),
             config,
-            pool,
+            prefs: Arc::new(ConfigFile::load(path).await?),
+            runtime: Arc::default(),
             ws_hub: WsHub::new(),
-            simulator: SimulatorAdapter::new(),
-            mqtt,
-            mqtt_device_sim,
-            feeding: FeedingController::new(),
-            water_change: WaterChangeController::new(),
-            notifications: NotificationService::new(),
-            automation_gate: Arc::new(Mutex::new(())),
+            automation_gate: Arc::default(),
+            history: Arc::default(),
+        })
+    }
+
+    // Never send stored readings back into DeviceAdapter::observe. Health,
+    // alerts and the feeder must depend exclusively on actual cloud polling.
+    pub async fn display_sensor(&self) -> Option<aquasense_shared::SensorReading> {
+        if let Some(sample) = self.thingspeak.latest().await {
+            return Some(sample);
+        }
+        self.local
+            .as_ref()?
+            .readings(chrono::DateTime::UNIX_EPOCH, 1)
+            .await
+            .ok()?
+            .pop()
+    }
+
+    pub async fn archive(&self, readings: &[aquasense_shared::SensorReading]) {
+        if let Some(db) = &self.local {
+            if let Err(e) = db.save(readings, None).await {
+                tracing::warn!(%e, "Gagal menyimpan pembacaan ke SQLite");
+            }
         }
     }
 
-    /// Mengembalikan DeviceAdapter aktif berdasarkan mode perangkat di database.
-    pub async fn active_adapter(&self) -> Arc<dyn DeviceAdapter> {
-        let mode = crate::models::get_primary_device(&self.pool)
-            .await
-            .map(|d| d.mode)
-            .unwrap_or(DeviceMode::Simulation);
-
-        match mode {
-            DeviceMode::Simulation => Arc::new(self.simulator.clone()),
-            DeviceMode::Hardware => Arc::new(self.mqtt.clone()),
+    pub async fn device(&self) -> DeviceInfo {
+        let health = self.thingspeak.health().await;
+        let last_seen = if health.last_seen == chrono::DateTime::UNIX_EPOCH {
+            self.display_sensor()
+                .await
+                .map_or(health.last_seen, |s| s.recorded_at)
+        } else {
+            health.last_seen
+        };
+        DeviceInfo {
+            id: DEFAULT_DEVICE_ID.into(),
+            name: format!("ThingSpeak · {}", self.config.thingspeak.channel_id),
+            device_type: "ESP32".into(),
+            mode: DeviceMode::ThingSpeak,
+            connection_status: if health.online { "online" } else { "offline" }.into(),
+            last_seen,
+            firmware_version: None,
+            has_turbidity_sensor: true,
+            has_do_sensor: false,
+            has_leak_sensor: false,
+            has_feeder_actuator: true,
+            has_drain_pump: false,
+            has_fill_pump: false,
+            mqtt_status: "disabled".into(),
+            mqtt_verified: false,
         }
     }
 }

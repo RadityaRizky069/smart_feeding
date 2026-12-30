@@ -21,6 +21,7 @@ pub struct ToastMessage {
 pub struct AppStore {
     pub dashboard: RwSignal<Option<DashboardResponse>>,
     pub latest_sensor: RwSignal<Option<SensorReading>>,
+    pub recent_sensors: RwSignal<Vec<SensorReading>>,
     pub device: RwSignal<Option<DeviceInfo>>,
     pub settings: RwSignal<Option<SystemSettings>>,
     pub feeding: RwSignal<Option<FeedingStatusResponse>>,
@@ -47,6 +48,7 @@ impl AppStore {
         Self {
             dashboard: RwSignal::new(None),
             latest_sensor: RwSignal::new(None),
+            recent_sensors: RwSignal::new(Vec::new()),
             device: RwSignal::new(None),
             settings: RwSignal::new(None),
             feeding: RwSignal::new(None),
@@ -107,14 +109,46 @@ impl AppStore {
         self.auth_user.set(None);
     }
 
+    pub fn apply_sensor(&self, reading: Option<SensorReading>) -> bool {
+        if let Some(next) = &reading {
+            // A slow REST snapshot or reconnect must not roll back a newer WS sample.
+            if self.latest_sensor.with_untracked(|current| {
+                current.as_ref().is_some_and(|old| {
+                    old.id == next.id || (old.recorded_at, old.id) >= (next.recorded_at, next.id)
+                })
+            }) {
+                return false;
+            }
+            self.recent_sensors.update(|rows| {
+                if rows.len() == 48 {
+                    rows.remove(0);
+                }
+                rows.push(next.clone());
+            });
+        } else {
+            self.recent_sensors.update(Vec::clear);
+        }
+        let now = js_sys::Date::now();
+        let received = reading.as_ref().map(|s| {
+            if s.thingspeak_entry_id.is_some() {
+                s.recorded_at.timestamp_millis() as f64
+            } else {
+                now
+            }
+        });
+        self.last_sensor_rx_ms.set(received.unwrap_or_default());
+        self.data_stale
+            .set(received.is_none_or(|t| now - t > 60_000.0));
+        self.latest_sensor.set(reading);
+        true
+    }
+
     pub fn apply_dashboard(&self, d: DashboardResponse) {
         apply_appearance(&d.settings.theme, d.settings.reduce_motion);
         self.device.set(Some(d.device.clone()));
         self.settings.set(Some(d.settings.clone()));
-        if let Some(ref s) = d.latest_sensor {
-            self.latest_sensor.set(Some(s.clone()));
-            self.last_sensor_rx_ms.set(js_sys::Date::now());
-            self.data_stale.set(false);
+        if d.latest_sensor.is_some() || self.latest_sensor.get_untracked().is_none() {
+            self.apply_sensor(d.latest_sensor.clone());
         }
         self.feeding.set(Some(d.feeding.clone()));
         self.water_change.set(Some(d.water_change.clone()));

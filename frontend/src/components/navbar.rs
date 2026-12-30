@@ -1,7 +1,6 @@
 use crate::components::icons::Icon;
 use crate::components::status_badge::StatusBadge;
 use crate::state::AppStore;
-use aquasense_shared::DeviceMode;
 use leptos::prelude::*;
 use leptos::task::spawn_local;
 use leptos_router::components::A;
@@ -72,20 +71,8 @@ pub fn TopNavbar() -> impl IntoView {
                     }}
                 </A>
 
-                // Single canonical Simulation / Hardware mode indicator
                 <span class="topbar-hide-mobile">
-                    {move || {
-                        let is_sim = store
-                            .device
-                            .get()
-                            .map(|d| d.mode == DeviceMode::Simulation)
-                            .unwrap_or(true);
-                        if is_sim {
-                            view! { <StatusBadge variant="sim" label="Simulasi".to_string() /> }
-                        } else {
-                            view! { <StatusBadge variant="neutral" label="Hardware".to_string() /> }
-                        }
-                    }}
+                    <StatusBadge variant="neutral" label="ThingSpeak".to_string() />
                 </span>
 
                 // Notifications

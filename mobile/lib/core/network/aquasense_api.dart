@@ -4,7 +4,6 @@ import '../../models/aquascape.dart';
 import '../../models/auth.dart';
 import '../../models/dashboard.dart';
 import '../../models/device.dart';
-import '../../models/enums.dart';
 import '../../models/feeding.dart';
 import '../../models/notification.dart';
 import '../../models/sensor.dart';
@@ -42,10 +41,26 @@ class AquasenseApi {
   Future<DashboardResponse> dashboard() async =>
       DashboardResponse.fromJson(await _c.get('/api/dashboard'));
 
-  Future<SensorHistoryResponse> sensorHistory(String period) async =>
-      SensorHistoryResponse.fromJson(
+  Future<SensorReading?> latestSensor() async {
+    final data = await _c.get('/api/sensors/latest');
+    return data.isEmpty ? null : SensorReading.fromJson(data);
+  }
+
+  Future<SensorHistoryResponse> sensorHistory(String period) async {
+    try {
+      return SensorHistoryResponse.fromJson(
         await _c.get('/api/sensors/history', query: {'period': period}),
       );
+    } on ApiFailure catch (e) {
+      if (period != '10m' || e.statusCode != 400) rethrow;
+      final hourly = await sensorHistory('1h');
+      return SensorHistoryResponse(
+        period: period,
+        isSimulated: hourly.isSimulated,
+        readings: hourly.readings,
+      );
+    }
+  }
 
   Future<HealthResponse> health() async =>
       HealthResponse.fromJson(await _c.get('/api/health'));
@@ -54,19 +69,6 @@ class AquasenseApi {
 
   Future<DevicesResponse> devices() async =>
       DevicesResponse.fromJson(await _c.get('/api/devices'));
-
-  Future<MqttTestResponse> testMqtt() async =>
-      MqttTestResponse.fromJson(await _c.post('/api/devices/mqtt/test'));
-
-  Future<DeviceInfo> switchDeviceMode(DeviceMode mode) async =>
-      DeviceInfo.fromJson(
-        await _c.post('/api/devices/mode', body: {'mode': mode.wire}),
-      );
-
-  Future<CommandResponse> resetSimulator() async =>
-      CommandResponse.fromJson(await _c.post('/api/simulator/reset'));
-
-  // ── Aquascape Studio ───────────────────────────────────
 
   Future<AquascapeLayoutResponse> aquascape() async =>
       AquascapeLayoutResponse.fromJson(await _c.get('/api/aquascape'));

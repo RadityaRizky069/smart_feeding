@@ -179,6 +179,28 @@ class _WaterManagementPageState extends ConsumerState<WaterManagementPage> {
     final objects = ref.watch(aquascapeObjectsProvider);
     final reduceMotion = ref.watch(reduceMotionProvider);
 
+    if (ref.watch(deviceProvider)?.hasDrainPump != true) {
+      return ListView(
+        padding: const EdgeInsets.fromLTRB(16, 12, 16, 108),
+        children: [
+          Text('Level Air', style: theme.textTheme.headlineSmall),
+          const SizedBox(height: 16),
+          GlassCard(
+            padding: const EdgeInsets.all(20),
+            variant: GlassVariant.frosted,
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Text(sensor == null ? 'Menunggu ESP32' : '${sensor.waterLevel.toStringAsFixed(1)}%',
+                    style: theme.textTheme.headlineMedium),
+                const SizedBox(height: 12),
+                const Text('ThingSpeak · Field 4. Channel ini tidak mendukung kontrol pompa.'),
+              ],
+            ),
+          ),
+        ],
+      );
+    }
     if (wc == null) {
       return const Center(child: CircularProgressIndicator(strokeWidth: 2));
     }

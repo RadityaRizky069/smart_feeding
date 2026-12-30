@@ -160,6 +160,17 @@ pub fn WaterManagementPage() -> impl IntoView {
     });
 
     view! {
+        <Show when=move || store.device.get().is_some_and(|d| d.has_drain_pump) fallback=move || view! {
+            <div class="col page-transition" style="gap: 20px;">
+                <h1 class="page-title">"Level Air"</h1>
+                <GlassCard>
+                    <div class="col" style="gap: 12px;">
+                        <h2 class="section-title">{move || store.latest_sensor.get().map(|s| format!("{:.1}%",s.water_level)).unwrap_or_else(|| "Menunggu ESP32".into())}</h2>
+                        <p class="text-sm muted">"ThingSpeak · Field 4. Channel ini tidak mendukung kontrol pompa."</p>
+                    </div>
+                </GlassCard>
+            </div>
+        }>
         <div class="col page-transition" style="gap: 22px;">
             <div class="page-header">
                 <div>
@@ -491,5 +502,6 @@ pub fn WaterManagementPage() -> impl IntoView {
                 </div>
             </Modal>
         </div>
+        </Show>
     }
 }

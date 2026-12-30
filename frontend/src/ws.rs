@@ -19,15 +19,28 @@ fn ws_url() -> String {
 
 /// Membuka koneksi WebSocket real-time dengan reconnect otomatis & pemantau data stale.
 pub fn start_realtime_client(store: AppStore) {
-    // 1. Stale data monitor (menandai data lama jika > 15 detik tidak menerima pembaruan)
+    // 1. ThingSpeak uses measurement time, including after reconnection.
     spawn_local(async move {
         loop {
             TimeoutFuture::new(3000).await;
             let now = js_sys::Date::now();
             let last = store.last_sensor_rx_ms.get_untracked();
-            let connected = store.ws_connected.get_untracked();
-            if !connected || (now - last) > 15_000.0 {
+            if now - last > 60_000.0 && !store.data_stale.get_untracked() {
                 store.data_stale.set(true);
+            }
+        }
+    });
+
+    // If a socket silently stalls, recover via the backend's in-memory snapshot.
+    spawn_local(async move {
+        loop {
+            TimeoutFuture::new(10_000).await;
+            if !store.ws_connected.get_untracked()
+                || js_sys::Date::now() - store.last_sensor_rx_ms.get_untracked() > 25_000.0
+            {
+                if let Ok(Some(reading)) = crate::api::fetch_latest_sensor().await {
+                    handle_event(store, WsEvent::SensorUpdate(reading));
+                }
             }
         }
     });
@@ -39,13 +52,14 @@ pub fn start_realtime_client(store: AppStore) {
             let url = ws_url();
             match WebSocket::open(&url) {
                 Ok(mut ws) => {
-                    store.ws_connected.set(true);
-                    backoff_ms = 1500;
-
                     while let Some(msg) = ws.next().await {
                         match msg {
                             Ok(Message::Text(text)) => {
                                 if let Ok(event) = serde_json::from_str::<WsEvent>(&text) {
+                                    if !store.ws_connected.get_untracked() {
+                                        store.ws_connected.set(true);
+                                        backoff_ms = 1500;
+                                    }
                                     handle_event(store, event);
                                 }
                             }
@@ -55,11 +69,9 @@ pub fn start_realtime_client(store: AppStore) {
                     }
 
                     store.ws_connected.set(false);
-                    store.data_stale.set(true);
                 }
                 Err(_) => {
                     store.ws_connected.set(false);
-                    store.data_stale.set(true);
                 }
             }
 
@@ -72,9 +84,9 @@ pub fn start_realtime_client(store: AppStore) {
 fn handle_event(store: AppStore, event: WsEvent) {
     match event {
         WsEvent::SensorUpdate(reading) => {
-            store.last_sensor_rx_ms.set(js_sys::Date::now());
-            store.data_stale.set(false);
-            store.latest_sensor.set(Some(reading.clone()));
+            if !store.apply_sensor(Some(reading.clone())) {
+                return;
+            }
             store.water_change.update(|wc| {
                 if let Some(w) = wc {
                     w.current_water_level = reading.water_level;
@@ -82,7 +94,15 @@ fn handle_event(store: AppStore, event: WsEvent) {
             });
         }
         WsEvent::DeviceStatus(device) => {
+            let changed = store
+                .device
+                .get_untracked()
+                .is_some_and(|d| d.mode != device.mode);
             store.device.set(Some(device));
+            if changed {
+                store.apply_sensor(None);
+                store.refresh_dashboard();
+            }
         }
         WsEvent::FeedingStatus {
             run_state,

@@ -115,7 +115,7 @@ pub fn SettingsPage() -> impl IntoView {
                     store.push_toast(
                         "success",
                         "Pengaturan Tersimpan",
-                        "Seluruh perubahan konfigurasi telah disimpan permanen ke database SQLite.",
+                        "Konfigurasi AquaSense sudah disimpan di server.",
                     );
                 }
                 Err(e) => store.push_toast("danger", "Validasi Pengaturan Gagal", e),

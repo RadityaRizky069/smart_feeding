@@ -1,48 +1,34 @@
-use crate::app::AppState;
-use crate::error::AppResult;
-use crate::models::NotificationRow;
-use aquasense_shared::{DashboardResponse, HealthResponse, NotificationItem};
+use crate::{app::AppState, routes::water_change};
+use aquasense_shared::{DashboardResponse, DeviceMode, HealthResponse};
 use axum::{extract::State, Json};
 use chrono::Utc;
 
-pub async fn health(State(state): State<AppState>) -> AppResult<Json<HealthResponse>> {
-    let device = crate::models::get_primary_device(&state.pool).await?;
-    Ok(Json(HealthResponse {
-        status: "ok".to_string(),
-        version: env!("CARGO_PKG_VERSION").to_string(),
-        mode: device.mode,
-        database: "sqlite_connected".to_string(),
+pub async fn health(State(state): State<AppState>) -> Json<HealthResponse> {
+    Json(HealthResponse {
+        status: "ok".into(),
+        version: env!("CARGO_PKG_VERSION").into(),
+        mode: DeviceMode::ThingSpeak,
+        database: if state.local.is_some() {
+            "thingspeak+sqlite"
+        } else {
+            "thingspeak"
+        }
+        .into(),
         server_time: Utc::now(),
-    }))
+    })
 }
 
-pub async fn get_dashboard(State(state): State<AppState>) -> AppResult<Json<DashboardResponse>> {
-    let device = crate::models::get_primary_device(&state.pool).await?;
-    let settings = crate::models::get_settings(&state.pool).await?;
-    let latest_sensor = crate::models::get_latest_sensor(&state.pool, &device.id).await?;
-    let feeding = state.feeding.status(&state.pool).await?;
-    let water_change = state.water_change.snapshot(&state.pool).await?;
-
-    let (unread_notifications,): (i64,) =
-        sqlx::query_as("SELECT COUNT(*) FROM notifications WHERE is_read = 0")
-            .fetch_one(&state.pool)
-            .await?;
-
-    let notif_rows: Vec<NotificationRow> =
-        sqlx::query_as("SELECT * FROM notifications ORDER BY created_at DESC LIMIT 6")
-            .fetch_all(&state.pool)
-            .await?;
-    let recent_notifications: Vec<NotificationItem> =
-        notif_rows.into_iter().map(Into::into).collect();
-
-    Ok(Json(DashboardResponse {
-        device,
+pub async fn get_dashboard(State(state): State<AppState>) -> Json<DashboardResponse> {
+    let notifications = state.runtime.read().await.notifications.clone();
+    let settings = state.prefs.read().await.settings.clone();
+    Json(DashboardResponse {
+        device: state.device().await,
         settings,
-        latest_sensor,
-        feeding,
-        water_change,
-        unread_notifications,
-        recent_notifications,
+        latest_sensor: state.display_sensor().await,
+        feeding: state.feeding_status().await,
+        water_change: water_change::snapshot(&state).await,
+        unread_notifications: notifications.iter().filter(|n| !n.is_read).count() as i64,
+        recent_notifications: notifications.into_iter().take(6).collect(),
         server_time: Utc::now(),
-    }))
+    })
 }

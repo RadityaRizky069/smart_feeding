@@ -21,11 +21,12 @@ final reduceMotionProvider = StateProvider<bool>((_) => false);
 /// Status koneksi WebSocket (setara `store.ws_connected`).
 final wsConnectedProvider = StateProvider<bool>((_) => false);
 
-/// Data dianggap usang jika >15 detik tanpa sensor update.
+/// Ambang data usang 60 detik untuk ThingSpeak dan 15 detik untuk mode lain.
 final dataStaleProvider = StateProvider<bool>((_) => true);
 
 /// Pembacaan sensor terbaru (REST snapshot + event `sensor_update`).
 final latestSensorProvider = StateProvider<SensorReading?>((_) => null);
+final recentSensorsProvider = StateProvider<List<SensorReading>>((_) => const []);
 
 /// Info perangkat (REST snapshot + event `device_status`).
 final deviceProvider = StateProvider<DeviceInfo?>((_) => null);

@@ -26,8 +26,11 @@ pub enum AppError {
     #[error("Validasi keselamatan gagal: {0}")]
     SafetyViolation(String),
 
-    #[error("Kesalahan database: {0}")]
-    Database(#[from] sqlx::Error),
+    #[error("{0}")]
+    Upstream(String),
+
+    #[error("{0}")]
+    RateLimited(String),
 
     #[error("Kesalahan internal server: {0}")]
     Internal(String),
@@ -42,7 +45,8 @@ impl AppError {
             AppError::NotFound(_) => (StatusCode::NOT_FOUND, "NOT_FOUND"),
             AppError::Conflict(_) => (StatusCode::CONFLICT, "CONFLICT"),
             AppError::SafetyViolation(_) => (StatusCode::UNPROCESSABLE_ENTITY, "SAFETY_VIOLATION"),
-            AppError::Database(_) => (StatusCode::INTERNAL_SERVER_ERROR, "DATABASE_ERROR"),
+            AppError::Upstream(_) => (StatusCode::BAD_GATEWAY, "THINGSPEAK_ERROR"),
+            AppError::RateLimited(_) => (StatusCode::TOO_MANY_REQUESTS, "RATE_LIMITED"),
             AppError::Internal(_) => (StatusCode::INTERNAL_SERVER_ERROR, "INTERNAL_ERROR"),
         }
     }

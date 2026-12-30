@@ -233,14 +233,6 @@ class _SchedulesPageState extends ConsumerState<SchedulesPage> {
                     onTap: () => setState(() => _feedingTab = true),
                   ),
                 ),
-                const SizedBox(width: 4),
-                Expanded(
-                  child: _TabPill(
-                    label: 'Water Change',
-                    active: !_feedingTab,
-                    onTap: () => setState(() => _feedingTab = false),
-                  ),
-                ),
               ],
             ),
           ),

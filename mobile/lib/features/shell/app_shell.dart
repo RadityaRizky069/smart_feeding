@@ -176,7 +176,7 @@ class _AppShellState extends ConsumerState<AppShell> {
         activeIndex: navIndex,
         deviceName: device?.name ?? 'AquaSense Hub Pro',
         deviceOnline: device?.isOnline ?? connected,
-        isSimulated: device?.mode != DeviceMode.hardware,
+        mode: device?.mode ?? DeviceMode.thingspeak,
         onSelect: _selectNav,
       ),
       body: AppBackground(
@@ -443,14 +443,14 @@ class _GlassNavigationDrawer extends StatelessWidget {
     required this.activeIndex,
     required this.deviceName,
     required this.deviceOnline,
-    required this.isSimulated,
+    required this.mode,
     required this.onSelect,
   });
 
   final int activeIndex;
   final String deviceName;
   final bool deviceOnline;
-  final bool isSimulated;
+  final DeviceMode mode;
   final ValueChanged<int> onSelect;
 
   @override
@@ -547,7 +547,7 @@ class _GlassNavigationDrawer extends StatelessWidget {
                               ),
                             ),
                             Text(
-                              isSimulated ? 'Mode Simulasi' : 'Mode Hardware',
+                              'Mode ${mode.label}',
                               style: theme.textTheme.labelSmall,
                             ),
                           ],

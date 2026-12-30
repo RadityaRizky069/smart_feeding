@@ -100,7 +100,9 @@ class _FeedingPageState extends ConsumerState<FeedingPage> {
               ),
               const SizedBox(height: 8),
               Text(
-                'Perintah pemberian pakan porsi $_portionSize '
+                ref.read(deviceProvider)?.mode == DeviceMode.thingspeak
+                    ? 'Kirim perintah servo 90° melalui ThingSpeak? Semua porsi memakai sudut yang sama. Berat aktual bergantung pada kalibrasi servo.'
+                    : 'Perintah pemberian pakan porsi $_portionSize '
                 '(${grams.toStringAsFixed(1)} gram) akan segera dikirim ke '
                 'sistem feeder. Lanjutkan?',
                 style: Theme.of(ctx).textTheme.bodySmall,

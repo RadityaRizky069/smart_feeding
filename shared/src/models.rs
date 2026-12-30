@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 pub enum DeviceMode {
     Simulation,
     Hardware,
+    ThingSpeak,
 }
 
 impl DeviceMode {
@@ -14,12 +15,14 @@ impl DeviceMode {
         match self {
             DeviceMode::Simulation => "simulation",
             DeviceMode::Hardware => "hardware",
+            DeviceMode::ThingSpeak => "thingspeak",
         }
     }
 
     pub fn from_str_lossy(s: &str) -> Self {
         match s.to_lowercase().as_str() {
             "hardware" => DeviceMode::Hardware,
+            "thingspeak" => DeviceMode::ThingSpeak,
             _ => DeviceMode::Simulation,
         }
     }
@@ -148,56 +151,10 @@ pub struct DeviceInfo {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct MqttPublicConfig {
-    pub broker_host: String,
-    pub broker_port: u16,
-    pub client_id: String,
-    pub topic_prefix: String,
-    pub credentials_configured: bool,
-    pub verified: bool,
-    pub status: String,
-    pub notice: String,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct DevicesResponse {
     pub devices: Vec<DeviceInfo>,
-    pub mqtt: MqttPublicConfig,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct SwitchModeRequest {
-    pub mode: DeviceMode,
-}
-
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct MqttTestResponse {
-    pub connected: bool,
-    pub verified: bool,
-    pub message: String,
-}
-
-/// Permintaan mengaktif/nonaktifkan simulator perangkat virtual di broker MQTT.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct MqttSimulatorRequest {
-    pub enabled: bool,
-}
-
-/// Status simulator perangkat virtual (`enabled` = preferensi tersimpan di DB,
-/// `running` = sesi MQTT benar-benar hidup sekarang).
-#[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct MqttSimulatorStatus {
-    pub enabled: bool,
-    pub running: bool,
-    pub broker_host: String,
-    pub broker_port: u16,
-    pub client_id: String,
-    pub topic_prefix: String,
-    pub water_level: f64,
-    pub drain_pump_active: bool,
-    pub fill_pump_active: bool,
-    pub last_telemetry_at: Option<DateTime<Utc>>,
-    pub message: String,
+    pub channel_id: u64,
+    pub poll_interval_secs: u64,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -205,7 +162,12 @@ pub struct SensorReading {
     pub id: i64,
     pub device_id: String,
     pub temperature: f64,
-    pub ph: f64,
+    pub ph: Option<f64>,
+    pub tds: Option<f64>,
+    pub soil_moisture: Option<f64>,
+    pub weight: Option<f64>,
+    pub servo_angle: Option<f64>,
+    pub thingspeak_entry_id: Option<i64>,
     pub water_level: f64,
     pub turbidity: Option<f64>,
     pub dissolved_oxygen: Option<f64>,

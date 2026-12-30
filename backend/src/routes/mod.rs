@@ -7,6 +7,7 @@ pub mod logs;
 pub mod notifications;
 pub mod sensors;
 pub mod settings;
+pub mod thingspeak;
 pub mod water_change;
 
 use crate::app::AppState;
@@ -26,18 +27,9 @@ pub fn api_router() -> Router<AppState> {
         .route("/api/dashboard", get(dashboard::get_dashboard))
         .route("/api/sensors/latest", get(sensors::latest))
         .route("/api/sensors/history", get(sensors::history))
+        .route("/api/thingspeak/sync", post(thingspeak::sync))
+        .route("/api/thingspeak/feeds.csv", get(thingspeak::csv))
         .route("/api/devices", get(devices::list_devices))
-        .route("/api/devices/mqtt/test", post(devices::test_mqtt))
-        .route(
-            "/api/devices/mqtt/simulator",
-            get(devices::mqtt_simulator_status),
-        )
-        .route(
-            "/api/devices/mqtt/simulator",
-            post(devices::set_mqtt_simulator),
-        )
-        .route("/api/devices/mode", post(devices::switch_mode))
-        .route("/api/simulator/reset", post(devices::reset_simulator))
         .route("/api/feeding/status", get(feeding::status))
         .route("/api/feeding/schedules", get(feeding::list_schedules))
         .route("/api/feeding/schedules", post(feeding::create_schedule))
@@ -53,21 +45,17 @@ pub fn api_router() -> Router<AppState> {
             "/api/water-change/schedules",
             get(water_change::list_schedules),
         )
+        .route("/api/water-change/start", post(water_change::unsupported))
+        .route("/api/water-change/stop", post(water_change::unsupported))
+        .route("/api/water-change/toggle", post(water_change::unsupported))
         .route(
             "/api/water-change/schedules",
-            post(water_change::create_schedule),
+            post(water_change::unsupported),
         )
         .route(
             "/api/water-change/schedules/{id}",
-            put(water_change::update_schedule),
+            put(water_change::unsupported).delete(water_change::unsupported),
         )
-        .route(
-            "/api/water-change/schedules/{id}",
-            delete(water_change::delete_schedule),
-        )
-        .route("/api/water-change/start", post(water_change::start))
-        .route("/api/water-change/stop", post(water_change::stop))
-        .route("/api/water-change/toggle", post(water_change::toggle_auto))
         .route("/api/logs", get(logs::list_logs))
         .route("/api/notifications", get(notifications::list_notifications))
         .route(
