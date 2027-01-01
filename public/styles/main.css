@@ -706,6 +706,97 @@ html[data-theme="light"] .progress-fill {
   .sensor-plot .chart-svg text { font-size: 16px; }
 }
 
+/* Peak Analytics (Monitoring page) */
+.peak-analytics {
+  gap: 16px;
+  min-width: 0;
+}
+/* Stronger secondary ink on light glass plus 44px touch targets for the new controls. */
+html[data-theme="light"] .peak-analytics { --text-secondary: rgba(18, 20, 24, 0.72); }
+.peak-analytics .tab-btn,
+.peak-analytics .btn-sm { min-height: 44px; }
+.peak-analytics .peak-lead { max-width: 62ch; }
+.peak-analytics .peak-lead p { margin-top: 4px; }
+.peak-analytics .chart-svg { min-width: 0; }
+.peak-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 20px;
+}
+.peak-card {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  font-variant-numeric: tabular-nums;
+}
+.peak-card .plot-key {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+  flex: none;
+}
+.peak-summary {
+  display: grid;
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 1fr);
+  gap: 16px;
+  align-items: end;
+}
+.peak-value {
+  font-family: var(--font-display);
+  font-size: 2.35rem;
+  font-weight: 400;
+  line-height: 1.08;
+  letter-spacing: -0.035em;
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
+  margin-top: 2px;
+}
+.peak-time { margin-top: 4px; }
+.peak-mini-stats {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.peak-stat-value {
+  font-size: 1.05rem;
+  font-weight: 500;
+  color: var(--text-primary);
+  font-variant-numeric: tabular-nums;
+}
+.peak-stat-unit {
+  margin-left: 3px;
+  font-weight: 400;
+}
+.bucket-empty {
+  min-height: 116px;
+  padding: 22px 12px;
+}
+.bucket-chart { border-radius: 12px; }
+html[data-theme="light"] .bucket-chart:focus-visible,
+.bucket-chart:focus-visible { outline-offset: 4px; }
+.chart-tooltip.bucket-tooltip {
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  padding: 9px 12px;
+  font-size: .78rem;
+}
+.bucket-tooltip strong { font-weight: 500; }
+.bucket-tooltip .badge {
+  padding: 2px 8px;
+  font-size: .7rem;
+}
+@media (max-width: 1120px) {
+  .peak-grid { grid-template-columns: minmax(0, 1fr); }
+}
+@media (max-width: 540px) {
+  .peak-card .chart-svg text { font-size: 16px; }
+}
+@media (max-width: 460px) {
+  .peak-summary { grid-template-columns: minmax(0, 1fr); align-items: start; }
+  .peak-mini-stats { flex-direction: row; gap: 28px; }
+}
+
 .chart-container {
   width: 100%;
   overflow-x: auto;

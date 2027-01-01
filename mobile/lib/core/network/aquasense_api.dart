@@ -1,5 +1,6 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../models/analytics.dart';
 import '../../models/aquascape.dart';
 import '../../models/auth.dart';
 import '../../models/dashboard.dart';
@@ -61,6 +62,11 @@ class AquasenseApi {
       );
     }
   }
+
+  Future<SensorSummaryResponse> sensorSummary(String period) async =>
+      SensorSummaryResponse.fromJson(
+        await _c.get('/api/sensors/summary', query: {'period': period}),
+      );
 
   Future<HealthResponse> health() async =>
       HealthResponse.fromJson(await _c.get('/api/health'));

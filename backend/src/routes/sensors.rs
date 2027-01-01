@@ -5,6 +5,7 @@ use crate::{
 };
 use aquasense_shared::{
     chart_readings, chart_window, latest_chart_readings, SensorHistoryResponse, SensorReading,
+    SensorSummaryResponse,
 };
 use axum::{
     extract::{Query, State},
@@ -27,6 +28,76 @@ impl HistoryCache {
     pub async fn clear(&self) {
         self.0.lock().await.clear();
     }
+}
+
+#[derive(Deserialize)]
+pub struct SummaryQuery {
+    pub period: Option<String>,
+}
+
+#[derive(Default)]
+pub struct SummaryCache(Mutex<HashMap<String, (Instant, SensorSummaryResponse)>>);
+impl SummaryCache {
+    pub async fn clear(&self) {
+        self.0.lock().await.clear();
+    }
+
+    async fn get(&self, period: &str) -> Option<SensorSummaryResponse> {
+        let cache = self.0.lock().await;
+        cache
+            .get(period)
+            .filter(|(at, _)| at.elapsed().as_secs() < 60)
+            .map(|(_, summary)| summary.clone())
+    }
+
+    async fn put(&self, period: &str, summary: SensorSummaryResponse) {
+        self.0
+            .lock()
+            .await
+            .insert(period.to_string(), (Instant::now(), summary));
+    }
+}
+
+pub async fn summary(
+    State(state): State<AppState>,
+    Query(q): Query<SummaryQuery>,
+) -> AppResult<Json<SensorSummaryResponse>> {
+    let period = q.period.unwrap_or_else(|| "24h".into());
+    let spec = crate::analytics::summary_period(&period)
+        .ok_or_else(|| AppError::BadRequest("Periode ringkasan harus 24h, 7d atau 30d.".into()))?;
+    if let Some(cached) = state.summary.get(&period).await {
+        return Ok(Json(cached));
+    }
+    let to = Utc::now();
+    let from = to - spec.window;
+    let mut complete = true;
+    let mut rows = Vec::new();
+    if let Some(db) = &state.local {
+        match db.backfill(&state.thingspeak, from).await {
+            Ok(inserted) if inserted > 0 => {
+                state.history.clear().await;
+                state.summary.clear().await;
+            }
+            Ok(_) => {}
+            Err(e) => {
+                tracing::warn!(%e, "Backfill ringkasan gagal, memakai data lokal");
+                complete = false;
+            }
+        }
+        match db.readings(from, -1).await {
+            Ok(local) => rows = local,
+            Err(e) => {
+                tracing::warn!(%e, "Ringkasan SQLite tidak dapat dibaca");
+                complete = false;
+            }
+        }
+    } else {
+        complete = false;
+    }
+    rows.extend(state.thingspeak.recent().await);
+    let response = crate::analytics::summarize(&spec, from, to, rows, complete);
+    state.summary.put(&period, response.clone()).await;
+    Ok(Json(response))
 }
 
 pub async fn latest(State(state): State<AppState>) -> Json<Option<SensorReading>> {

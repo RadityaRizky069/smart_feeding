@@ -248,6 +248,267 @@ pub fn SvgLineChart(
     }
 }
 
+#[derive(Debug, Clone, PartialEq)]
+pub struct BucketPoint {
+    pub label: String,
+    pub tooltip: String,
+    pub max: Option<f64>,
+    pub min: Option<f64>,
+    pub avg: Option<f64>,
+    pub count: u64,
+}
+
+/// Grafik batang nilai puncak tiap ember waktu. Batang puncak global disorot dengan glow
+/// dan label nilai; arahkan kursor ke batang lain untuk melihat ringkasan ember tersebut.
+#[component]
+pub fn SvgBucketChart(
+    title: &'static str,
+    points: Signal<Vec<BucketPoint>>,
+    unit: Signal<String>,
+    color: Signal<String>,
+    bucket_noun: &'static str,
+) -> impl IntoView {
+    let selected_idx = RwSignal::new(Option::<usize>::None);
+    let chart_uid = Uuid::new_v4().simple().to_string();
+    let glow_id = format!("aqBucketGlow-{chart_uid}");
+
+    view! {
+        <div class="col" style="gap: 8px;" on:mouseleave=move |_| selected_idx.set(None)>
+            {move || {
+                let pts = points.get();
+                let max_v = pts
+                    .iter()
+                    .filter_map(|p| p.max)
+                    .filter(|v| v.is_finite())
+                    .fold(f64::NEG_INFINITY, f64::max);
+                if pts.is_empty() || !max_v.is_finite() {
+                    return view! {
+                        <div class="empty-state bucket-empty">
+                            <div class="text-xs muted">"Belum ada pembacaan untuk metrik ini pada rentang ini."</div>
+                        </div>
+                    }.into_any();
+                }
+
+                let n = pts.len();
+                let peak_idx = pts
+                    .iter()
+                    .position(|p| {
+                        p.max.is_some_and(|v| (v - max_v).abs() <= f64::EPSILON * max_v.abs().max(1.0))
+                    })
+                    .unwrap_or(0);
+                // Semua metrik bernilai tak negatif; bila ada nilai negatif, garis nol tetap dihormati.
+                let low_v = pts
+                    .iter()
+                    .filter_map(|p| p.max)
+                    .filter(|v| v.is_finite())
+                    .fold(0.0_f64, f64::min);
+                let high_v = if max_v > low_v {
+                    low_v + (max_v - low_v) * 1.14
+                } else {
+                    low_v + 1.0
+                };
+                let range = (high_v - low_v).max(1e-9);
+
+                let width = 500.0_f64;
+                let height = 168.0_f64;
+                let pad_x = 10.0_f64;
+                let pad_t = 26.0_f64;
+                let pad_b = 26.0_f64;
+                let plot_w = width - pad_x * 2.0;
+                let plot_h = height - pad_t - pad_b;
+                let slot_w = plot_w / n as f64;
+                let bar_w = (slot_w * 0.62).clamp(3.0, 30.0);
+                let y_of = |v: f64| pad_t + (1.0 - (v - low_v) / range) * plot_h;
+                let base_y = y_of(0.0);
+
+                let stroke_col = color.get();
+                let unit_str = unit.get();
+                let active_idx = selected_idx.get().filter(|&i| i < n).unwrap_or(peak_idx);
+                let active = pts[active_idx].clone();
+
+                let tick_every = (n / 6).max(1);
+                let mut ticks: Vec<usize> = (0..n).step_by(tick_every).collect();
+                if let Some(&last) = ticks.last() {
+                    if last != n - 1 {
+                        if n - 1 - last >= tick_every / 2 {
+                            ticks.push(n - 1);
+                        } else if let Some(slot) = ticks.last_mut() {
+                            *slot = n - 1;
+                        }
+                    }
+                }
+
+                let stats = match (active.max, active.min, active.avg) {
+                    (Some(mx), Some(mn), Some(av)) => format!(
+                        "Maks {:.1} {u} · Min {:.1} {u} · Rata-rata {:.1} {u} · {} bacaan",
+                        mx, mn, av, active.count, u = unit_str
+                    ),
+                    _ => format!("Tidak ada pembacaan pada {} ini.", bucket_noun),
+                };
+                let tooltip_label = active.tooltip.clone();
+                let active_is_peak = active_idx == peak_idx;
+                let chart_label = format!(
+                    "Grafik nilai puncak {title} per {bucket_noun} WIB ({unit_str}). Gunakan tombol panah kiri dan kanan untuk memeriksa tiap {bucket_noun}."
+                );
+                let key_noun = bucket_noun;
+
+                view! {
+                    <div>
+                        <div
+                            class="chart-container bucket-chart"
+                            tabindex="0"
+                            role="group"
+                            aria-label=chart_label
+                            aria-keyshortcuts="ArrowLeft ArrowRight Home End"
+                            on:keydown=move |ev| {
+                                let current = selected_idx
+                                    .get_untracked()
+                                    .filter(|&i| i < n)
+                                    .unwrap_or(peak_idx);
+                                let next = match ev.key().as_str() {
+                                    "ArrowLeft" => Some(current.saturating_sub(1)),
+                                    "ArrowRight" => Some((current + 1).min(n - 1)),
+                                    "Home" => Some(0),
+                                    "End" => Some(n - 1),
+                                    "Enter" | " " => Some(current),
+                                    _ => None,
+                                };
+                                if let Some(next) = next {
+                                    ev.prevent_default();
+                                    selected_idx.set(Some(next));
+                                }
+                            }
+                        >
+                            <svg
+                                class="chart-svg"
+                                viewBox="0 0 500 168"
+                                role="img"
+                                aria-label=format!("Grafik nilai puncak {title} per {key_noun} WIB ({unit_str})")
+                            >
+                                <defs>
+                                    <filter id=glow_id.clone() x="-30%" y="-30%" width="160%" height="160%">
+                                        <feGaussianBlur stdDeviation="2.5" result="blur"/>
+                                        <feMerge>
+                                            <feMergeNode in="blur"/>
+                                            <feMergeNode in="SourceGraphic"/>
+                                        </feMerge>
+                                    </filter>
+                                </defs>
+
+                                <line
+                                    x1=format!("{:.1}", pad_x)
+                                    y1=format!("{:.1}", base_y)
+                                    x2=format!("{:.1}", width - pad_x)
+                                    y2=format!("{:.1}", base_y)
+                                    stroke="rgba(255,255,255,0.10)"
+                                    stroke-dasharray="4 5"
+                                />
+
+                                {pts.iter().enumerate().map(|(i, p)| {
+                                    let x = pad_x + i as f64 * slot_w + (slot_w - bar_w) * 0.5;
+                                    let is_peak = i == peak_idx;
+                                    let is_active = i == active_idx;
+                                    let (rect_y, rect_h) = match p.max.filter(|v| v.is_finite()) {
+                                        Some(v) => {
+                                            let y = y_of(v);
+                                            if y <= base_y {
+                                                let h = (base_y - y).max(2.0);
+                                                (base_y - h, h)
+                                            } else {
+                                                let h = (y - base_y).max(2.0);
+                                                (base_y, h)
+                                            }
+                                        }
+                                        None => (base_y, 0.0),
+                                    };
+                                    let has_bar = p.max.is_some_and(|v| v.is_finite());
+                                    let opacity = if is_peak { "1" } else if is_active { "0.7" } else { "0.3" };
+                                    let rx = (bar_w * 0.28).clamp(1.5, 5.0);
+                                    let hit_x = pad_x + i as f64 * slot_w;
+                                    view! {
+                                        <g
+                                            aria-hidden="true"
+                                            style="cursor: pointer;"
+                                            on:mouseenter=move |_| selected_idx.set(Some(i))
+                                            on:click=move |_| selected_idx.set(Some(i))
+                                        >
+                                            <rect
+                                                x=format!("{:.2}", hit_x)
+                                                y=format!("{:.1}", pad_t)
+                                                width=format!("{:.2}", slot_w)
+                                                height=format!("{:.1}", plot_h + pad_b)
+                                                fill="transparent"
+                                            />
+                                            {has_bar.then(|| view! {
+                                                <rect
+                                                    x=format!("{:.2}", x)
+                                                    y=format!("{:.2}", rect_y)
+                                                    width=format!("{:.2}", bar_w)
+                                                    height=format!("{:.2}", rect_h)
+                                                    rx=format!("{:.2}", rx)
+                                                    fill=stroke_col.clone()
+                                                    fill-opacity=opacity
+                                                    filter=if is_peak {
+                                                        format!("url(#{})", glow_id)
+                                                    } else {
+                                                        "none".to_string()
+                                                    }
+                                                />
+                                            })}
+                                            {is_peak.then(|| view! {
+                                                <text
+                                                    x=format!("{:.2}", (x + bar_w * 0.5).clamp(24.0, width - 24.0))
+                                                    y=format!("{:.2}", (rect_y - 7.0).max(13.0))
+                                                    text-anchor="middle"
+                                                    font-size="13.5"
+                                                    font-weight="600"
+                                                    fill="var(--text-primary)"
+                                                >{format!("{:.1}", max_v)}</text>
+                                            })}
+                                        </g>
+                                    }
+                                }).collect_view()}
+
+                                {ticks.into_iter().map(|i| {
+                                    let cx = pad_x + i as f64 * slot_w + slot_w * 0.5;
+                                    let (tx, anchor) = if n == 1 {
+                                        (cx, "middle")
+                                    } else if i == 0 {
+                                        (pad_x, "start")
+                                    } else if i == n - 1 {
+                                        (width - pad_x, "end")
+                                    } else {
+                                        (cx, "middle")
+                                    };
+                                    let lbl = pts[i].label.clone();
+                                    view! {
+                                        <text
+                                            x=format!("{:.1}", tx)
+                                            y=format!("{:.1}", height - 7.0)
+                                            text-anchor=anchor
+                                            font-size="12.5"
+                                            fill="var(--text-secondary)"
+                                        >{lbl}</text>
+                                    }
+                                }).collect_view()}
+                            </svg>
+                        </div>
+
+                        <div class="chart-tooltip bucket-tooltip" role="status" aria-live="polite">
+                            <div class="row" style="gap: 8px;">
+                                <span style=format!("width: 9px; height: 9px; border-radius: 50%; background: {}; display: inline-block;", stroke_col)></span>
+                                <strong style="color: var(--text-primary);">{tooltip_label}</strong>
+                                {active_is_peak.then(|| view! { <span class="badge badge-neutral">"Puncak"</span> })}
+                            </div>
+                            <span class="text-xs muted">{stats}</span>
+                        </div>
+                    </div>
+                }.into_any()
+            }}
+        </div>
+    }
+}
+
 /// Grafik Batang SVG minimalis untuk frekuensi pemberian pakan / riwayat pergantian air.
 #[component]
 pub fn SvgBarChart(

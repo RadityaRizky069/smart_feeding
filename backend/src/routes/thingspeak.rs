@@ -74,6 +74,7 @@ pub async fn sync(
             AppError::Internal("Riwayat tidak dapat disimpan ke SQLite".into())
         })?;
     state.history.clear().await;
+    state.summary.clear().await;
     Ok(Json(
         json!({"received":history.feeds.len(),"saved":saved,"readings":readings,
         "at_limit":history.feeds.len()>=8000}),

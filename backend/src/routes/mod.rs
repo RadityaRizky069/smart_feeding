@@ -27,6 +27,7 @@ pub fn api_router() -> Router<AppState> {
         .route("/api/dashboard", get(dashboard::get_dashboard))
         .route("/api/sensors/latest", get(sensors::latest))
         .route("/api/sensors/history", get(sensors::history))
+        .route("/api/sensors/summary", get(sensors::summary))
         .route("/api/thingspeak/sync", post(thingspeak::sync))
         .route("/api/thingspeak/feeds.csv", get(thingspeak::csv))
         .route("/api/devices", get(devices::list_devices))

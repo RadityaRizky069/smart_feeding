@@ -17,12 +17,32 @@ fn weekday_id(wd: Weekday) -> &'static str {
 pub fn spawn_background_loops(state: AppState) {
     if let Some(db) = state.local.clone() {
         let adapter = state.thingspeak.clone();
+        let cache = state.clone();
         tokio::spawn(async move {
+            let mut backfilled = false;
             loop {
                 match db.sync(&adapter).await {
-                    Ok(n) if n > 0 => tracing::info!(n, "Riwayat ThingSpeak tersimpan di SQLite"),
+                    Ok(n) if n > 0 => {
+                        tracing::info!(n, "Riwayat ThingSpeak tersimpan di SQLite");
+                        cache.history.clear().await;
+                    }
                     Err(e) => tracing::warn!(%e, "Sinkronisasi SQLite akan dicoba kembali"),
                     _ => {}
+                }
+                if !backfilled {
+                    match db.backfill(&adapter, Utc::now() - Duration::days(30)).await {
+                        Ok(n) => {
+                            backfilled = true;
+                            if n > 0 {
+                                tracing::info!(n, "Backfill 30 hari tersimpan di SQLite");
+                            }
+                            cache.history.clear().await;
+                            cache.summary.clear().await;
+                        }
+                        Err(e) => {
+                            tracing::warn!(%e, "Backfill 30 hari gagal, dicoba lagi saat sinkronisasi berikutnya")
+                        }
+                    }
                 }
                 tokio::time::sleep(std::time::Duration::from_secs(120)).await;
             }

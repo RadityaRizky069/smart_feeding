@@ -1,3 +1,4 @@
+use crate::components::analytics::PeakAnalytics;
 use crate::components::chart::{ChartPoint, SvgLineChart};
 use crate::components::glass_card::GlassCard;
 use crate::components::sensor_card::SensorCard;
@@ -9,16 +10,18 @@ use leptos::prelude::*;
 use leptos::task::spawn_local;
 
 #[derive(Clone, Copy)]
-struct Metric {
-    title: &'static str,
-    unit: &'static str,
-    icon: &'static str,
-    color: &'static str,
-    read: fn(&SensorReading) -> Option<f64>,
+pub struct Metric {
+    pub key: &'static str,
+    pub title: &'static str,
+    pub unit: &'static str,
+    pub icon: &'static str,
+    pub color: &'static str,
+    pub read: fn(&SensorReading) -> Option<f64>,
 }
 
-const METRICS: [Metric; 6] = [
+pub const METRICS: [Metric; 6] = [
     Metric {
+        key: "temperature",
         title: "Suhu",
         unit: "°C",
         icon: "temp",
@@ -26,6 +29,7 @@ const METRICS: [Metric; 6] = [
         read: |s| Some(s.temperature),
     },
     Metric {
+        key: "tds",
         title: "TDS",
         unit: "ppm",
         icon: "ph",
@@ -33,6 +37,7 @@ const METRICS: [Metric; 6] = [
         read: |s| s.tds,
     },
     Metric {
+        key: "turbidity",
         title: "Turbidity",
         unit: "%",
         icon: "waves",
@@ -40,6 +45,7 @@ const METRICS: [Metric; 6] = [
         read: |s| s.turbidity,
     },
     Metric {
+        key: "water_level",
         title: "Level Air",
         unit: "%",
         icon: "water",
@@ -47,6 +53,7 @@ const METRICS: [Metric; 6] = [
         read: |s| Some(s.water_level),
     },
     Metric {
+        key: "soil_moisture",
         title: "Soil Moisture",
         unit: "%",
         icon: "layers",
@@ -54,6 +61,7 @@ const METRICS: [Metric; 6] = [
         read: |s| s.soil_moisture,
     },
     Metric {
+        key: "weight",
         title: "Berat",
         unit: "g",
         icon: "feeding",
@@ -63,7 +71,7 @@ const METRICS: [Metric; 6] = [
 ];
 
 #[component]
-pub fn ThingSpeakPanel() -> impl IntoView {
+pub fn ThingSpeakPanel(#[prop(default = false)] with_analytics: bool) -> impl IntoView {
     let store = use_context::<AppStore>().expect("AppStore");
     let historical = Signal::derive(move || {
         store.data_stale.get()
@@ -182,6 +190,7 @@ pub fn ThingSpeakPanel() -> impl IntoView {
                 }).collect_view()
             }}
         </div>
+        {with_analytics.then(|| view! { <PeakAnalytics /> })}
         <section class="col sensor-history" aria-label="Grafik sensor ThingSpeak">
             <div class="row-wrap" style="justify-content: space-between;">
                 <h2 class="section-title">"Grafik sensor"</h2>

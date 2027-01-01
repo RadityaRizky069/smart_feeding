@@ -13,7 +13,7 @@ pub fn MonitoringPage() -> impl IntoView {
                     </p>
                 </div>
             </div>
-            <ThingSpeakPanel />
+            <ThingSpeakPanel with_analytics=true />
         </div>
     }
 }

@@ -2,8 +2,8 @@ use aquasense_shared::{
     ActivityLogItem, ApiErrorBody, AquascapeLayoutResponse, AuthStatusResponse, CommandResponse,
     DashboardResponse, DevicesResponse, FeedingSchedule, FeedingStatusResponse, LoginRequest,
     LoginResponse, ManualFeedRequest, NotificationsResponse, SaveAquascapeRequest,
-    SensorHistoryResponse, StartWaterChangeRequest, StopWaterChangeRequest, SystemSettings,
-    ToggleAutomationRequest, UpdateSettingsRequest, UpsertFeedingScheduleRequest,
+    SensorHistoryResponse, SensorSummaryResponse, StartWaterChangeRequest, StopWaterChangeRequest,
+    SystemSettings, ToggleAutomationRequest, UpdateSettingsRequest, UpsertFeedingScheduleRequest,
     WaterChangeLiveStatus,
 };
 use gloo_net::http::{Request, Response};
@@ -127,6 +127,14 @@ pub async fn fetch_sensor_history(period: &str) -> Result<SensorHistoryResponse,
     if period == "recent" && response.status() == 400 {
         return get_json("/api/sensors/history?period=24h", None).await;
     }
+    parse_response(response).await
+}
+
+pub async fn fetch_sensor_summary(period: &str) -> Result<SensorSummaryResponse, String> {
+    let response = Request::get(&format!("/api/sensors/summary?period={period}"))
+        .send()
+        .await
+        .map_err(|e| format!("Ringkasan sensor tidak dapat dimuat: {e}"))?;
     parse_response(response).await
 }
 

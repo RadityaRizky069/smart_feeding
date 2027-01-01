@@ -1,3 +1,4 @@
+pub mod analytics;
 pub mod aquarium_visual;
 pub mod aquascape_studio;
 pub mod chart;

@@ -27,6 +27,7 @@ pub struct AppState {
     pub thingspeak: ThingSpeakAdapter,
     pub automation_gate: Arc<Mutex<()>>,
     pub history: Arc<crate::routes::sensors::HistoryCache>,
+    pub summary: Arc<crate::routes::sensors::SummaryCache>,
 }
 
 impl AppState {
@@ -56,6 +57,7 @@ impl AppState {
             ws_hub: WsHub::new(),
             automation_gate: Arc::default(),
             history: Arc::default(),
+            summary: Arc::default(),
         })
     }
 

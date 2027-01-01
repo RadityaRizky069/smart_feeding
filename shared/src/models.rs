@@ -184,6 +184,46 @@ pub struct SensorHistoryResponse {
     pub readings: Vec<SensorReading>,
 }
 
+/// Ringkasan puncak seluruh metrik untuk rentang bergulir 24h, 7d, atau 30d.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SensorSummaryResponse {
+    pub period: String,
+    pub from: DateTime<Utc>,
+    pub to: DateTime<Utc>,
+    /// Waktu pembacaan paling awal yang tersedia di dalam rentang.
+    pub covered_from: Option<DateTime<Utc>>,
+    /// False bila sebagian rentang belum sempat diambil dari ThingSpeak.
+    pub complete: bool,
+    pub metrics: Vec<MetricSummary>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MetricSummary {
+    pub metric: String,
+    pub unit: String,
+    pub max: Option<MetricExtreme>,
+    pub min: Option<MetricExtreme>,
+    pub avg: Option<f64>,
+    pub count: u64,
+    pub series: Vec<MetricBucket>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MetricExtreme {
+    pub value: f64,
+    pub recorded_at: DateTime<Utc>,
+}
+
+/// Satu ember waktu WIB (per jam untuk 24h, per hari untuk 7d/30d).
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct MetricBucket {
+    pub bucket_start: DateTime<Utc>,
+    pub count: u64,
+    pub max: Option<f64>,
+    pub min: Option<f64>,
+    pub avg: Option<f64>,
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct SystemSettings {
     pub aquarium_name: String,

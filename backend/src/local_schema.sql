@@ -21,5 +21,11 @@ CREATE TABLE IF NOT EXISTS sync_state (
     synced_until TEXT NOT NULL
 );
 
+-- Batas paling awal yang riwayatnya sudah pernah diambil dari ThingSpeak (backfill terpisah dari cursor sinkronisasi).
+CREATE TABLE IF NOT EXISTS backfill_state (
+    channel_id INTEGER PRIMARY KEY,
+    covered_from TEXT NOT NULL
+);
+
 CREATE VIEW IF NOT EXISTS sensor_readings_wib AS
     SELECT *, datetime(recorded_at, '+7 hours') AS waktu_wib FROM sensor_readings;

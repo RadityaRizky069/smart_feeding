@@ -7,6 +7,7 @@ import 'package:material_ui/material_ui.dart';
 import '../../core/network/aquasense_api.dart';
 import '../../core/theme/app_tokens.dart';
 import '../../core/utils/time_fmt.dart';
+import '../../models/analytics.dart';
 import '../../models/sensor.dart';
 import '../../shared/widgets/glass_card.dart';
 import '../../shared/widgets/status_badge.dart';
@@ -14,17 +15,32 @@ import '../dashboard/dashboard_provider.dart';
 import '../realtime/realtime_providers.dart';
 
 final sensorHistoryPeriodProvider = StateProvider<String>((_) => '10m');
-final _liveTick = StreamProvider.autoDispose<int>((_) =>
-    Stream.periodic(const Duration(seconds: 5), (tick) => tick));
+final _liveTick = StreamProvider.autoDispose<int>(
+  (_) => Stream.periodic(const Duration(seconds: 5), (tick) => tick),
+);
 
-final sensorHistoryProvider = FutureProvider.autoDispose<SensorHistoryResponse>((ref) {
-  final period = ref.watch(sensorHistoryPeriodProvider);
-  ref.watch(dashboardRefreshTickProvider);
-  ref.watch(deviceProvider.select((d) => d?.mode));
-  final timer = Timer(const Duration(minutes: 2), ref.invalidateSelf);
-  ref.onDispose(timer.cancel);
-  return ref.watch(aquasenseApiProvider).sensorHistory(period);
-});
+final sensorHistoryProvider = FutureProvider.autoDispose<SensorHistoryResponse>(
+  (ref) {
+    final period = ref.watch(sensorHistoryPeriodProvider);
+    ref.watch(dashboardRefreshTickProvider);
+    ref.watch(deviceProvider.select((d) => d?.mode));
+    final timer = Timer(const Duration(minutes: 2), ref.invalidateSelf);
+    ref.onDispose(timer.cancel);
+    return ref.watch(aquasenseApiProvider).sensorHistory(period);
+  },
+);
+
+final sensorSummaryPeriodProvider = StateProvider<String>((_) => '24h');
+
+final sensorSummaryProvider = FutureProvider.autoDispose<SensorSummaryResponse>(
+  (ref) {
+    final period = ref.watch(sensorSummaryPeriodProvider);
+    ref.watch(dashboardRefreshTickProvider);
+    final timer = Timer(const Duration(minutes: 2), ref.invalidateSelf);
+    ref.onDispose(timer.cancel);
+    return ref.watch(aquasenseApiProvider).sensorSummary(period);
+  },
+);
 
 /// Live sensor updates are merged locally, independent of HTTP history.
 class MonitoringPage extends ConsumerStatefulWidget {
@@ -36,6 +52,7 @@ class MonitoringPage extends ConsumerStatefulWidget {
 
 class _MonitoringPageState extends ConsumerState<MonitoringPage> {
   String _metric = 'water';
+  String _summaryMetric = 'temperature';
 
   static const _periods = <(String, String)>[
     ('10m', 'Live 10 Menit'),
@@ -57,6 +74,11 @@ class _MonitoringPageState extends ConsumerState<MonitoringPage> {
     final period = ref.watch(sensorHistoryPeriodProvider);
     if (period == '10m') ref.watch(_liveTick);
     final now = DateTime.now();
+    final summaryPeriod = ref.watch(sensorSummaryPeriodProvider);
+    final summaryAsync = ref.watch(sensorSummaryProvider);
+    final summary = summaryAsync.valueOrNull?.period == summaryPeriod
+        ? summaryAsync.valueOrNull
+        : null;
     final historyAsync = ref.watch(sensorHistoryProvider);
     final snapshot = historyAsync.valueOrNull;
     final readings = chartReadings(
@@ -78,13 +100,22 @@ class _MonitoringPageState extends ConsumerState<MonitoringPage> {
     final temp = sensor?.temperature;
     final wl = sensor?.waterLevel;
     final turb = sensor?.turbidity;
-    final tStatus = _rangeStatus(temp, settings?.tempMin ?? 25, settings?.tempMax ?? 29);
-    final wStatus = _rangeStatus(wl, settings?.waterLevelMin ?? 70, settings?.waterLevelMax ?? 95);
+    final tStatus = _rangeStatus(
+      temp,
+      settings?.tempMin ?? 25,
+      settings?.tempMax ?? 29,
+    );
+    final wStatus = _rangeStatus(
+      wl,
+      settings?.waterLevelMin ?? 70,
+      settings?.waterLevelMax ?? 95,
+    );
 
     return RefreshIndicator(
       onRefresh: () async {
         ref.invalidate(dashboardProvider);
         ref.invalidate(sensorHistoryProvider);
+        ref.invalidate(sensorSummaryProvider);
       },
       child: ListView(
         padding: const EdgeInsets.fromLTRB(16, 12, 16, 108),
@@ -161,19 +192,26 @@ class _MonitoringPageState extends ConsumerState<MonitoringPage> {
                     'Rentang ${(settings?.tempMin ?? 25).toStringAsFixed(0)}–${(settings?.tempMax ?? 29).toStringAsFixed(0)} °C',
               ),
               for (final item in [
-                  ('TDS', sensor?.tds, 'ppm', Icons.science_outlined),
-                  ('Soil Moisture', sensor?.soilMoisture, '%', Icons.water_drop_outlined),
-                  ('Berat', sensor?.weight, 'g', Icons.scale_outlined),
-                ])
-                  _SensorCardTile(
-                    icon: item.$4,
-                    title: item.$1,
-                    value: item.$2?.toStringAsFixed(1) ?? 'N/A',
-                    unit: item.$3,
-                    statusLabel: item.$2 == null ? 'N/A' : 'Terbaca',
-                    statusTone: item.$2 == null ? StatusTone.neutral : StatusTone.success,
-                    subtitle: 'ThingSpeak',
-                  ),
+                ('TDS', sensor?.tds, 'ppm', Icons.science_outlined),
+                (
+                  'Soil Moisture',
+                  sensor?.soilMoisture,
+                  '%',
+                  Icons.water_drop_outlined,
+                ),
+                ('Berat', sensor?.weight, 'g', Icons.scale_outlined),
+              ])
+                _SensorCardTile(
+                  icon: item.$4,
+                  title: item.$1,
+                  value: item.$2?.toStringAsFixed(1) ?? 'N/A',
+                  unit: item.$3,
+                  statusLabel: item.$2 == null ? 'N/A' : 'Terbaca',
+                  statusTone: item.$2 == null
+                      ? StatusTone.neutral
+                      : StatusTone.success,
+                  subtitle: 'ThingSpeak',
+                ),
               _SensorCardTile(
                 icon: Icons.water_drop_outlined,
                 title: 'Water Level',
@@ -223,6 +261,20 @@ class _MonitoringPageState extends ConsumerState<MonitoringPage> {
           ),
           const SizedBox(height: 20),
 
+          // Ringkasan Puncak & Rentang Metrik
+          _PeakAnalyticsSection(
+            period: summaryPeriod,
+            summary: summary,
+            isLoading: summaryAsync.isLoading,
+            hasError: summaryAsync.hasError,
+            onPeriod: (p) =>
+                ref.read(sensorSummaryPeriodProvider.notifier).state = p,
+            onRetry: () => ref.invalidate(sensorSummaryProvider),
+            selectedMetric: _summaryMetric,
+            onMetric: (m) => setState(() => _summaryMetric = m),
+          ),
+          const SizedBox(height: 20),
+
           // Grafik Riwayat Sensor
           GlassCard(
             variant: GlassVariant.frosted,
@@ -233,7 +285,12 @@ class _MonitoringPageState extends ConsumerState<MonitoringPage> {
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Expanded(child: Text('Grafik Sensor', style: theme.textTheme.titleMedium)),
+                    Expanded(
+                      child: Text(
+                        'Grafik Sensor',
+                        style: theme.textTheme.titleMedium,
+                      ),
+                    ),
                     if (sensor?.recordedAt != null)
                       Text(
                         fmtSensorTime(sensor!.recordedAt),
@@ -268,9 +325,11 @@ class _MonitoringPageState extends ConsumerState<MonitoringPage> {
                         label: p.$2,
                         selected: period == p.$1,
                         subtle: true,
-                        onTap: () => ref
-                            .read(sensorHistoryPeriodProvider.notifier)
-                            .state = p.$1,
+                        onTap: () =>
+                            ref
+                                    .read(sensorHistoryPeriodProvider.notifier)
+                                    .state =
+                                p.$1,
                       ),
                   ],
                 ),
@@ -280,16 +339,20 @@ class _MonitoringPageState extends ConsumerState<MonitoringPage> {
                   height: 210,
                   child: readings.isNotEmpty
                       ? _SensorLineChart(
-                        readings: readings,
-                        liveEnd: period == '10m' ? now : null,
-                        metric: activeMetric,
-                        isDark: isDark,
-                      )
-                      : Center(child: historyAsync.isLoading
-                          ? const CircularProgressIndicator(strokeWidth: 2)
-                          : Text(historyAsync.hasError
-                              ? 'Riwayat belum tersedia. Menunggu data sensor.'
-                              : 'Menunggu pembacaan sensor dalam periode ini.')),
+                          readings: readings,
+                          liveEnd: period == '10m' ? now : null,
+                          metric: activeMetric,
+                          isDark: isDark,
+                        )
+                      : Center(
+                          child: historyAsync.isLoading
+                              ? const CircularProgressIndicator(strokeWidth: 2)
+                              : Text(
+                                  historyAsync.hasError
+                                      ? 'Riwayat belum tersedia. Menunggu data sensor.'
+                                      : 'Menunggu pembacaan sensor dalam periode ini.',
+                                ),
+                        ),
                 ),
               ],
             ),
@@ -357,11 +420,7 @@ class _SensorCardTile extends StatelessWidget {
                         : const Color(0x1A121418),
                   ),
                 ),
-                child: Icon(
-                  icon,
-                  size: 16,
-                  color: theme.colorScheme.onSurface,
-                ),
+                child: Icon(icon, size: 16, color: theme.colorScheme.onSurface),
               ),
               Flexible(
                 child: InlineStatus(label: statusLabel, tone: statusTone),
@@ -384,15 +443,14 @@ class _SensorCardTile extends StatelessWidget {
                       overflow: TextOverflow.ellipsis,
                       style: compactValue
                           ? theme.textTheme.titleLarge
-                          : theme.textTheme.displaySmall?.copyWith(fontSize: 28),
+                          : theme.textTheme.displaySmall?.copyWith(
+                              fontSize: 28,
+                            ),
                     ),
                   ),
                   if (unit.isNotEmpty) ...[
                     const SizedBox(width: 4),
-                    Text(
-                      unit,
-                      style: theme.textTheme.bodySmall,
-                    ),
+                    Text(unit, style: theme.textTheme.bodySmall),
                   ],
                 ],
               ),
@@ -439,26 +497,39 @@ class _GlassFilterPill extends StatelessWidget {
         ? Colors.white
         : (isDark ? AppTokens.textSecondaryDark : AppTokens.textSecondaryLight);
 
-    return GestureDetector(
-      onTap: onTap,
-      child: AnimatedContainer(
-        duration: AppTokens.durationIn,
-        curve: AppTokens.easeFluid,
-        padding: EdgeInsets.symmetric(
-          horizontal: subtle ? 11 : 13,
-          vertical: subtle ? 6 : 7,
-        ),
-        decoration: BoxDecoration(
-          color: bg,
-          borderRadius: BorderRadius.circular(AppTokens.radiusPill),
-          border: Border.all(color: border),
-        ),
-        child: Text(
-          label,
-          style: TextStyle(
-            fontSize: subtle ? 12.2 : 12.8,
-            fontWeight: FontWeight.w500,
-            color: fg,
+    return Semantics(
+      button: true,
+      selected: selected,
+      label: label,
+      excludeSemantics: true,
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: onTap,
+        child: SizedBox(
+          height: 44,
+          child: Center(
+            widthFactor: 1,
+            child: AnimatedContainer(
+              duration: AppTokens.durationIn,
+              curve: AppTokens.easeFluid,
+              padding: EdgeInsets.symmetric(
+                horizontal: subtle ? 11 : 13,
+                vertical: subtle ? 6 : 7,
+              ),
+              decoration: BoxDecoration(
+                color: bg,
+                borderRadius: BorderRadius.circular(AppTokens.radiusPill),
+                border: Border.all(color: border),
+              ),
+              child: Text(
+                label,
+                style: TextStyle(
+                  fontSize: subtle ? 12.2 : 12.8,
+                  fontWeight: FontWeight.w500,
+                  color: fg,
+                ),
+              ),
+            ),
           ),
         ),
       ),
@@ -509,7 +580,9 @@ class _SensorLineChart extends StatelessWidget {
       final y = _valOf(readings[i]);
       if (y == null) continue;
       final age = liveEnd?.difference(readings[i].recordedAt!).inMilliseconds;
-      final x = age == null ? i.toDouble() : (600 - age / 1000).clamp(0, 600).toDouble();
+      final x = age == null
+          ? i.toDouble()
+          : (600 - age / 1000).clamp(0, 600).toDouble();
       spots.add(FlSpot(x, y));
       plotted.add(readings[i]);
       if (y < minY) minY = y;
@@ -532,8 +605,16 @@ class _SensorLineChart extends StatelessWidget {
 
     return LineChart(
       LineChartData(
-        minX: liveEnd != null ? 0.0 : spots.length == 1 ? spots.first.x - 1 : null,
-        maxX: liveEnd != null ? 600.0 : spots.length == 1 ? spots.first.x + 1 : null,
+        minX: liveEnd != null
+            ? 0.0
+            : spots.length == 1
+            ? spots.first.x - 1
+            : null,
+        maxX: liveEnd != null
+            ? 600.0
+            : spots.length == 1
+            ? spots.first.x + 1
+            : null,
         minY: minY - pad,
         maxY: maxY + pad,
         gridData: FlGridData(
@@ -544,9 +625,15 @@ class _SensorLineChart extends StatelessWidget {
         ),
         borderData: FlBorderData(show: false),
         titlesData: FlTitlesData(
-          topTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
-          rightTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
-          bottomTitles: const AxisTitles(sideTitles: SideTitles(showTitles: false)),
+          topTitles: const AxisTitles(
+            sideTitles: SideTitles(showTitles: false),
+          ),
+          rightTitles: const AxisTitles(
+            sideTitles: SideTitles(showTitles: false),
+          ),
+          bottomTitles: const AxisTitles(
+            sideTitles: SideTitles(showTitles: false),
+          ),
           leftTitles: AxisTitles(
             sideTitles: SideTitles(
               showTitles: true,
@@ -560,9 +647,8 @@ class _SensorLineChart extends StatelessWidget {
         ),
         lineTouchData: LineTouchData(
           touchTooltipData: LineTouchTooltipData(
-            getTooltipColor: (_) => isDark
-                ? const Color(0xEB181B1F)
-                : const Color(0xF5FFFFFF),
+            getTooltipColor: (_) =>
+                isDark ? const Color(0xEB181B1F) : const Color(0xF5FFFFFF),
             getTooltipItems: (touchedSpots) => touchedSpots.map((s) {
               final r = plotted[s.spotIndex.clamp(0, plotted.length - 1)];
               final timeStr = fmtSensorTime(r.recordedAt);
@@ -602,6 +688,572 @@ class _SensorLineChart extends StatelessWidget {
           ),
         ],
       ),
+    );
+  }
+}
+
+class _PeakAnalyticsSection extends StatelessWidget {
+  const _PeakAnalyticsSection({
+    required this.period,
+    required this.summary,
+    required this.isLoading,
+    required this.hasError,
+    required this.onPeriod,
+    required this.onRetry,
+    required this.selectedMetric,
+    required this.onMetric,
+  });
+
+  final String period;
+  final SensorSummaryResponse? summary;
+  final bool isLoading;
+  final bool hasError;
+  final ValueChanged<String> onPeriod;
+  final VoidCallback onRetry;
+  final String selectedMetric;
+  final ValueChanged<String> onMetric;
+
+  static const _periods = <(String, String)>[
+    ('24h', '24 Jam'),
+    ('7d', '7 Hari'),
+    ('30d', '30 Hari'),
+  ];
+
+  static const _metricLabels = <String, String>{
+    'temperature': 'Suhu',
+    'tds': 'TDS',
+    'turbidity': 'Turbidity',
+    'water_level': 'Level Air',
+    'soil_moisture': 'Soil Moisture',
+    'weight': 'Berat',
+  };
+
+  static const _metricOrder = [
+    'temperature',
+    'tds',
+    'turbidity',
+    'water_level',
+    'soil_moisture',
+    'weight',
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final data = summary;
+    final isRefreshing = isLoading && data != null;
+
+    return GlassCard(
+      variant: GlassVariant.frosted,
+      padding: const EdgeInsets.all(18),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  'Puncak & Rentang Metrik',
+                  style: theme.textTheme.titleMedium,
+                ),
+              ),
+              if (isRefreshing)
+                const SizedBox(
+                  width: 14,
+                  height: 14,
+                  child: CircularProgressIndicator(strokeWidth: 2),
+                ),
+            ],
+          ),
+          const SizedBox(height: 4),
+          Text(
+            'Nilai puncak, terendah, dan rata-rata seluruh sensor pada jendela bergulir WIB.',
+            style: theme.textTheme.labelSmall,
+          ),
+          const SizedBox(height: 4),
+          Wrap(
+            spacing: 8,
+            runSpacing: 0,
+            children: [
+              for (final p in _periods)
+                _GlassFilterPill(
+                  label: p.$2,
+                  selected: period == p.$1,
+                  subtle: true,
+                  onTap: () => onPeriod(p.$1),
+                ),
+            ],
+          ),
+          const SizedBox(height: 14),
+          if (data == null)
+            if (isLoading)
+              const Padding(
+                padding: EdgeInsets.symmetric(vertical: 28),
+                child: Center(child: CircularProgressIndicator(strokeWidth: 2)),
+              )
+            else
+              Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    hasError
+                        ? 'Ringkasan puncak belum dapat dimuat. Periksa koneksi ke server lalu coba lagi.'
+                        : 'Ringkasan puncak belum tersedia.',
+                    style: theme.textTheme.bodySmall,
+                  ),
+                  const SizedBox(height: 10),
+                  _GlassFilterPill(
+                    label: 'Coba lagi',
+                    selected: false,
+                    onTap: onRetry,
+                  ),
+                ],
+              )
+          else
+            ..._buildSummary(theme, isDark, data),
+        ],
+      ),
+    );
+  }
+
+  List<Widget> _buildSummary(
+    ThemeData theme,
+    bool isDark,
+    SensorSummaryResponse data,
+  ) {
+    final hourly = data.period == '24h';
+    final warningColor = isDark
+        ? AppTokens.warningDark
+        : AppTokens.warningLight;
+    final children = <Widget>[];
+
+    final from = data.from;
+    final to = data.to;
+    if (from != null && to != null) {
+      final covered = data.coveredFrom;
+      final partialCoverage =
+          covered != null && covered.difference(from).inMinutes > 30;
+      children.add(
+        Text(
+          partialCoverage
+              ? 'Jendela ${fmtDateTime(from, wib: true)} sampai ${fmtDateTime(to, wib: true)} WIB. Data mulai ${fmtDateTime(covered, wib: true)} WIB.'
+              : 'Jendela ${fmtDateTime(from, wib: true)} sampai ${fmtDateTime(to, wib: true)} WIB.',
+          style: theme.textTheme.labelSmall,
+        ),
+      );
+    }
+
+    if (!data.complete) {
+      children.add(
+        Container(
+          width: double.infinity,
+          margin: const EdgeInsets.only(top: 8),
+          padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 10),
+          decoration: BoxDecoration(
+            color: warningColor.withValues(alpha: isDark ? 0.10 : 0.12),
+            borderRadius: BorderRadius.circular(AppTokens.radiusSm),
+            border: Border.all(color: warningColor.withValues(alpha: 0.28)),
+          ),
+          child: Text(
+            data.coveredFrom != null
+                ? 'Data belum lengkap. Riwayat ThingSpeak baru tersedia mulai ${fmtDateTime(data.coveredFrom, wib: true)} WIB.'
+                : 'Data belum lengkap. Riwayat ThingSpeak untuk jendela ini belum dapat dimuat.',
+            style: theme.textTheme.labelSmall?.copyWith(color: warningColor),
+          ),
+        ),
+      );
+    }
+
+    if (hasError) {
+      children.add(
+        Padding(
+          padding: const EdgeInsets.only(top: 8),
+          child: Text(
+            'Gagal memperbarui ringkasan. Menampilkan data terakhir.',
+            style: theme.textTheme.labelSmall?.copyWith(color: warningColor),
+          ),
+        ),
+      );
+    }
+
+    if (data.coveredFrom == null || data.metrics.isEmpty) {
+      children.add(
+        Padding(
+          padding: const EdgeInsets.symmetric(vertical: 20),
+          child: Center(
+            child: Text(
+              'Belum ada pembacaan sensor pada rentang ini.',
+              style: theme.textTheme.bodySmall,
+            ),
+          ),
+        ),
+      );
+      return children;
+    }
+
+    final metrics = <MetricSummary>[];
+    for (final key in _metricOrder) {
+      for (final metric in data.metrics) {
+        if (metric.metric == key) metrics.add(metric);
+      }
+    }
+    for (final metric in data.metrics) {
+      if (!_metricOrder.contains(metric.metric)) metrics.add(metric);
+    }
+
+    children.add(const SizedBox(height: 12));
+    children.add(
+      LayoutBuilder(
+        builder: (context, constraints) {
+          final tileWidth = (constraints.maxWidth - 10) / 2;
+          return Wrap(
+            spacing: 10,
+            runSpacing: 10,
+            children: [
+              for (final metric in metrics)
+                SizedBox(
+                  width: tileWidth,
+                  child: _PeakMetricTile(
+                    label: _metricLabels[metric.metric] ?? metric.metric,
+                    metric: metric,
+                    isDark: isDark,
+                  ),
+                ),
+            ],
+          );
+        },
+      ),
+    );
+
+    final selected = metrics.any((m) => m.metric == selectedMetric)
+        ? selectedMetric
+        : metrics.first.metric;
+    children.add(const SizedBox(height: 18));
+    children.add(
+      Text(
+        'Grafik Puncak per ${hourly ? 'Jam' : 'Hari'} (WIB)',
+        style: theme.textTheme.titleSmall,
+      ),
+    );
+    children.add(const SizedBox(height: 8));
+    children.add(
+      Wrap(
+        spacing: 8,
+        runSpacing: 0,
+        children: [
+          for (final metric in metrics)
+            _GlassFilterPill(
+              label: _metricLabels[metric.metric] ?? metric.metric,
+              selected: selected == metric.metric,
+              subtle: true,
+              onTap: () => onMetric(metric.metric),
+            ),
+        ],
+      ),
+    );
+    children.add(const SizedBox(height: 12));
+    final active = metrics.firstWhere((m) => m.metric == selected);
+    children.add(
+      _PeakBucketChart(
+        metric: active,
+        label: _metricLabels[active.metric] ?? active.metric,
+        hourly: hourly,
+        isDark: isDark,
+      ),
+    );
+    children.add(const SizedBox(height: 6));
+    children.add(
+      Text(
+        'Batang paling terang adalah puncak. Ketuk batang untuk melihat nilai tertinggi, terendah, dan rata-rata tiap ${hourly ? 'jam' : 'hari'}.',
+        style: theme.textTheme.labelSmall,
+      ),
+    );
+    return children;
+  }
+}
+
+class _PeakMetricTile extends StatelessWidget {
+  const _PeakMetricTile({
+    required this.label,
+    required this.metric,
+    required this.isDark,
+  });
+
+  final String label;
+  final MetricSummary metric;
+  final bool isDark;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final peak = metric.max;
+    final peakText = peak == null ? 'N/A' : peak.value.toStringAsFixed(1);
+    final peakWhen = peak == null
+        ? 'Belum ada data'
+        : fmtWibDateTime(peak.recordedAt);
+    final minText = metric.min == null
+        ? '-'
+        : metric.min!.value.toStringAsFixed(1);
+    final avgText = metric.avg == null ? '-' : metric.avg!.toStringAsFixed(1);
+
+    return Container(
+      padding: const EdgeInsets.all(12),
+      decoration: BoxDecoration(
+        color: isDark ? const Color(0x0AFFFFFF) : const Color(0x66FFFFFF),
+        borderRadius: BorderRadius.circular(AppTokens.radiusSm + 2),
+        border: Border.all(
+          color: isDark ? const Color(0x1AFFFFFF) : const Color(0x1A121418),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Expanded(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.labelMedium,
+                ),
+              ),
+              const SizedBox(width: 6),
+              Text(metric.unit, style: theme.textTheme.labelSmall),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Row(
+            crossAxisAlignment: CrossAxisAlignment.baseline,
+            textBaseline: TextBaseline.alphabetic,
+            children: [
+              Flexible(
+                child: Text(
+                  peakText,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.headlineSmall?.copyWith(
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+              ),
+              if (peak != null) ...[
+                const SizedBox(width: 4),
+                Text(metric.unit, style: theme.textTheme.labelSmall),
+              ],
+            ],
+          ),
+          const SizedBox(height: 2),
+          Text(
+            peakWhen,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: theme.textTheme.labelSmall,
+          ),
+          const SizedBox(height: 8),
+          Text(
+            'Terendah $minText ${metric.unit}',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: theme.textTheme.labelSmall,
+          ),
+          const SizedBox(height: 2),
+          Text(
+            'Rata-rata $avgText ${metric.unit}',
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: theme.textTheme.labelSmall,
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _PeakBucketChart extends StatelessWidget {
+  const _PeakBucketChart({
+    required this.metric,
+    required this.label,
+    required this.hourly,
+    required this.isDark,
+  });
+
+  final MetricSummary metric;
+  final String label;
+  final bool hourly;
+  final bool isDark;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final series = metric.series;
+    final values = [
+      for (final bucket in series)
+        if (bucket.max != null) bucket.max!,
+    ];
+    final peak = metric.max;
+    if (series.isEmpty || values.isEmpty) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 18),
+        child: Text(
+          'Belum ada pembacaan untuk metrik ini pada rentang ini.',
+          style: theme.textTheme.labelSmall,
+        ),
+      );
+    }
+
+    final maxV = values.reduce((a, b) => a > b ? a : b);
+    final minV = values.reduce((a, b) => a < b ? a : b);
+    final low = minV < 0 ? minV : 0.0;
+    final high = maxV > 0 ? maxV : 0.0;
+    final rawSpan = high - low;
+    final span = rawSpan.abs() < 1e-9 ? 1.0 : rawSpan;
+    final top = high + span * 0.14;
+
+    var peakIdx = 0;
+    for (var i = 0; i < series.length; i++) {
+      final v = series[i].max;
+      if (v != null && (v - maxV).abs() < 1e-9) {
+        peakIdx = i;
+        break;
+      }
+    }
+
+    final accent = isDark ? Colors.white : const Color(0xFF121418);
+    final highlight = accent.withValues(alpha: isDark ? 0.92 : 0.88);
+    final muted = accent.withValues(alpha: isDark ? 0.26 : 0.22);
+    final gridColor = isDark
+        ? const Color(0x12FFFFFF)
+        : const Color(0x14121418);
+    final labelColor = isDark
+        ? AppTokens.textMutedDark
+        : AppTokens.textMutedLight;
+    final tooltipBg = isDark
+        ? const Color(0xEB181B1F)
+        : const Color(0xF5FFFFFF);
+    final tooltipFg = isDark ? Colors.white : const Color(0xFF121418);
+    final barWidth = series.length >= 20
+        ? 5.5
+        : series.length >= 12
+        ? 8.0
+        : 16.0;
+    final ticks = bucketTicks(series.length).toSet();
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Text(label, style: theme.textTheme.titleSmall),
+        const SizedBox(height: 2),
+        Text(
+          peak == null
+              ? 'Belum ada data'
+              : 'Puncak ${peak.value.toStringAsFixed(1)} ${metric.unit} · ${fmtWibDateTime(peak.recordedAt)}',
+          style: theme.textTheme.labelSmall,
+        ),
+        const SizedBox(height: 10),
+        SizedBox(
+          height: 200,
+          child: BarChart(
+            BarChartData(
+              minY: low,
+              maxY: top,
+              alignment: BarChartAlignment.spaceAround,
+              barTouchData: BarTouchData(
+                touchTooltipData: BarTouchTooltipData(
+                  tooltipRoundedRadius: 12,
+                  maxContentWidth: 220,
+                  getTooltipColor: (_) => tooltipBg,
+                  fitInsideHorizontally: true,
+                  fitInsideVertically: true,
+                  getTooltipItem: (group, groupIndex, rod, rodIndex) {
+                    final bucket = series[group.x];
+                    final lines = <String>[
+                      '${fmtBucketFull(bucket.bucketStart, hourly: hourly)}${group.x == peakIdx ? ' · Puncak' : ''}',
+                    ];
+                    if (bucket.max == null) {
+                      lines.add('Tidak ada pembacaan');
+                    } else {
+                      lines.add(
+                        'Maks ${bucket.max!.toStringAsFixed(1)} ${metric.unit}',
+                      );
+                      lines.add(
+                        'Min ${bucket.min?.toStringAsFixed(1) ?? '-'} ${metric.unit} · Rata-rata ${bucket.avg?.toStringAsFixed(1) ?? '-'} ${metric.unit}',
+                      );
+                      lines.add('${bucket.count} bacaan');
+                    }
+                    return BarTooltipItem(
+                      lines.join('\n'),
+                      TextStyle(
+                        fontSize: 11.5,
+                        height: 1.4,
+                        fontWeight: FontWeight.w500,
+                        color: tooltipFg,
+                      ),
+                    );
+                  },
+                ),
+              ),
+              gridData: FlGridData(
+                show: true,
+                drawVerticalLine: false,
+                horizontalInterval: span / 2,
+                getDrawingHorizontalLine: (_) =>
+                    FlLine(color: gridColor, strokeWidth: 1),
+              ),
+              borderData: FlBorderData(show: false),
+              titlesData: FlTitlesData(
+                topTitles: const AxisTitles(
+                  sideTitles: SideTitles(showTitles: false),
+                ),
+                rightTitles: const AxisTitles(
+                  sideTitles: SideTitles(showTitles: false),
+                ),
+                leftTitles: const AxisTitles(
+                  sideTitles: SideTitles(showTitles: false),
+                ),
+                bottomTitles: AxisTitles(
+                  sideTitles: SideTitles(
+                    showTitles: true,
+                    reservedSize: 24,
+                    interval: 1,
+                    getTitlesWidget: (value, meta) {
+                      final i = value.round();
+                      if (value != i.toDouble() || !ticks.contains(i)) {
+                        return const SizedBox.shrink();
+                      }
+                      return SideTitleWidget(
+                        axisSide: meta.axisSide,
+                        space: 6,
+                        child: Text(
+                          fmtBucketAxis(series[i].bucketStart, hourly: hourly),
+                          style: TextStyle(fontSize: 10.5, color: labelColor),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+              ),
+              barGroups: [
+                for (var i = 0; i < series.length; i++)
+                  BarChartGroupData(
+                    x: i,
+                    barRods: [
+                      BarChartRodData(
+                        toY: series[i].max ?? 0,
+                        width: barWidth,
+                        color: i == peakIdx ? highlight : muted,
+                        borderRadius: BorderRadius.vertical(
+                          top: Radius.circular(barWidth >= 12 ? 4 : 2),
+                        ),
+                      ),
+                    ],
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ],
     );
   }
 }

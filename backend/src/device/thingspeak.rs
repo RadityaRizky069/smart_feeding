@@ -760,4 +760,163 @@ mod tests {
         assert!(status.cooldown_remaining_secs > 0);
         tokio::fs::remove_file(state.prefs.path()).await.unwrap();
     }
+
+    #[tokio::test]
+    async fn summary_backfills_missing_history_once_and_keeps_sync_checkpoint() {
+        use crate::routes::sensors::{summary, SummaryQuery};
+        use axum::extract::State;
+
+        let now = Utc::now();
+        let recent = parse_feed(&{
+            let mut row = sample();
+            row["entry_id"] = json!(100);
+            row["created_at"] = json!(now - chrono::Duration::minutes(10));
+            row["field1"] = json!("27.0");
+            row
+        })
+        .unwrap();
+        let old_at = now - chrono::Duration::days(3);
+        let old = {
+            let mut row = sample();
+            row["entry_id"] = json!(90);
+            row["created_at"] = json!(old_at);
+            row["field1"] = json!("30.5");
+            row["field2"] = Value::Null;
+            row
+        };
+        let calls = Arc::new(AtomicUsize::new(0));
+        let counter = calls.clone();
+        let state = isolated_state(Router::new().route(
+            "/channels/123/feeds.json",
+            get(move |Query(q): Query<HashMap<String, String>>| {
+                let counter = counter.clone();
+                let old = old.clone();
+                async move {
+                    assert_eq!(q["results"], "8000");
+                    assert!(q.contains_key("start") && q.contains_key("end"));
+                    counter.fetch_add(1, Ordering::SeqCst);
+                    Json(json!({"feeds": [old]}))
+                }
+            }),
+        ))
+        .await;
+        let db = state.local.as_ref().unwrap();
+        assert_eq!(db.save(&[recent.clone()], Some(now)).await.unwrap(), 1);
+        let checkpoint = db.checkpoint().await.unwrap();
+
+        let result = summary(
+            State(state.clone()),
+            Query(SummaryQuery {
+                period: Some("7d".into()),
+            }),
+        )
+        .await
+        .unwrap()
+        .0;
+        assert!(result.complete);
+        assert_eq!(result.period, "7d");
+        assert_eq!(calls.load(Ordering::SeqCst), 7);
+        let temp = &result.metrics[0];
+        assert_eq!(temp.max.as_ref().unwrap().value, 30.5);
+        assert_eq!(temp.min.as_ref().unwrap().value, 27.0);
+        assert_eq!(result.covered_from, Some(old_at));
+        assert_eq!(db.checkpoint().await.unwrap(), checkpoint);
+        assert!(db.backfilled_from().await.unwrap().unwrap() <= result.from);
+
+        // Cache serves repeated views, and a shorter window inside the backfilled range hits no upstream.
+        let again = summary(
+            State(state.clone()),
+            Query(SummaryQuery {
+                period: Some("7d".into()),
+            }),
+        )
+        .await
+        .unwrap()
+        .0;
+        assert_eq!(calls.load(Ordering::SeqCst), 7);
+        assert_eq!(again.covered_from, result.covered_from);
+
+        state.summary.clear().await;
+        let day = summary(
+            State(state.clone()),
+            Query(SummaryQuery {
+                period: Some("24h".into()),
+            }),
+        )
+        .await
+        .unwrap()
+        .0;
+        assert!(day.complete);
+        assert_eq!(calls.load(Ordering::SeqCst), 7);
+        assert_eq!(day.metrics[0].max.as_ref().unwrap().value, 27.0);
+
+        let err = summary(
+            State(state.clone()),
+            Query(SummaryQuery {
+                period: Some("1h".into()),
+            }),
+        )
+        .await
+        .unwrap_err();
+        assert!(matches!(err, crate::error::AppError::BadRequest(_)));
+    }
+
+    #[tokio::test]
+    async fn summary_falls_back_to_local_rows_when_upstream_fails() {
+        use crate::routes::sensors::{summary, SummaryQuery};
+        use axum::{extract::State, http::StatusCode};
+
+        let now = Utc::now();
+        let mut row = sample();
+        row["entry_id"] = json!(40);
+        row["created_at"] = json!(now - chrono::Duration::hours(2));
+        row["field1"] = json!("28.4");
+        let recent = parse_feed(&row).unwrap();
+        let calls = Arc::new(AtomicUsize::new(0));
+        let counter = calls.clone();
+        let state = isolated_state(Router::new().route(
+            "/channels/123/feeds.json",
+            get(move || {
+                counter.fetch_add(1, Ordering::SeqCst);
+                async { (StatusCode::INTERNAL_SERVER_ERROR, "gagal") }
+            }),
+        ))
+        .await;
+        state
+            .local
+            .as_ref()
+            .unwrap()
+            .save(&[recent.clone()], Some(now))
+            .await
+            .unwrap();
+
+        let result = summary(
+            State(state.clone()),
+            Query(SummaryQuery {
+                period: Some("24h".into()),
+            }),
+        )
+        .await
+        .unwrap()
+        .0;
+        assert!(!result.complete);
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+        assert_eq!(result.covered_from, Some(recent.recorded_at));
+        let temp = &result.metrics[0];
+        assert_eq!(temp.max.as_ref().unwrap().value, 28.4);
+        assert_eq!(temp.count, 1);
+
+        // Hasil sebagian di-cache sebentar agar tampilan berulang tidak membanjiri ThingSpeak.
+        let again = summary(
+            State(state.clone()),
+            Query(SummaryQuery {
+                period: Some("24h".into()),
+            }),
+        )
+        .await
+        .unwrap()
+        .0;
+        assert!(!again.complete);
+        assert_eq!(calls.load(Ordering::SeqCst), 1);
+    }
 }

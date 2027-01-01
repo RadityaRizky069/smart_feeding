@@ -1,13 +1,14 @@
 //! Local, channel-scoped copy of ThingSpeak readings. Never drives actuators.
 use crate::device::thingspeak::{parse_feed, History, ThingSpeakAdapter};
-use anyhow::{ensure, Result};
+use anyhow::{ensure, Context, Result};
 use aquasense_shared::SensorReading;
 use chrono::{DateTime, Duration, SecondsFormat, Utc};
+use futures_util::{stream, StreamExt, TryStreamExt};
 use sqlx::{
     sqlite::{SqliteConnectOptions, SqliteJournalMode, SqlitePoolOptions},
     Row, SqlitePool,
 };
-use std::path::Path;
+use std::{path::Path, sync::Arc};
 
 pub const FILE: &str = "database_local/aquasense.db";
 
@@ -15,6 +16,7 @@ pub const FILE: &str = "database_local/aquasense.db";
 pub struct LocalDb {
     pool: SqlitePool,
     channel: i64,
+    backfill_lock: Arc<tokio::sync::Mutex<()>>,
 }
 
 fn stamp(t: DateTime<Utc>) -> String {
@@ -54,6 +56,7 @@ impl LocalDb {
         Ok(Self {
             pool,
             channel: channel.try_into()?,
+            backfill_lock: Arc::default(),
         })
     }
 
@@ -162,6 +165,91 @@ impl LocalDb {
         .bind(stamp(since))
         .fetch_one(&self.pool)
         .await?)
+    }
+
+    pub async fn earliest(&self) -> Result<Option<DateTime<Utc>>> {
+        let at: Option<String> =
+            sqlx::query_scalar("SELECT MIN(recorded_at) FROM sensor_readings WHERE channel_id = ?")
+                .bind(self.channel)
+                .fetch_one(&self.pool)
+                .await?;
+        Ok(at.map(|s| s.parse()).transpose()?)
+    }
+
+    pub async fn backfilled_from(&self) -> Result<Option<DateTime<Utc>>> {
+        let at: Option<String> =
+            sqlx::query_scalar("SELECT covered_from FROM backfill_state WHERE channel_id = ?")
+                .bind(self.channel)
+                .fetch_optional(&self.pool)
+                .await?;
+        Ok(at.map(|s| s.parse()).transpose()?)
+    }
+
+    async fn mark_backfilled_from(&self, at: DateTime<Utc>) -> Result<()> {
+        sqlx::query(
+            "INSERT INTO backfill_state(channel_id, covered_from) VALUES (?, ?)
+             ON CONFLICT(channel_id) DO UPDATE SET covered_from = min(covered_from, excluded.covered_from)",
+        )
+        .bind(self.channel)
+        .bind(stamp(at))
+        .execute(&self.pool)
+        .await?;
+        Ok(())
+    }
+
+    /// Menarik riwayat lama yang belum ada di arsip lokal, potongan 1 hari dari yang terbaru.
+    /// Baris disimpan tanpa menggeser checkpoint sinkronisasi agar celah terbaru tetap diambil `sync`.
+    pub async fn backfill(&self, cloud: &ThingSpeakAdapter, from: DateTime<Utc>) -> Result<u64> {
+        let _guard = self.backfill_lock.lock().await;
+        let mut cursor = match self.backfilled_from().await? {
+            Some(at) => at,
+            None => {
+                let checkpoint = self.checkpoint().await?;
+                let at = if checkpoint.is_some() {
+                    self.earliest()
+                        .await?
+                        .or(checkpoint)
+                        .unwrap_or_else(Utc::now)
+                } else {
+                    Utc::now()
+                };
+                self.mark_backfilled_from(at).await?;
+                at
+            }
+        };
+        if cursor <= from {
+            return Ok(0);
+        }
+        let mut slices = Vec::new();
+        while cursor > from {
+            let start = (cursor - Duration::days(1)).max(from);
+            slices.push((start, cursor));
+            cursor = start;
+        }
+        let mut inserted = 0;
+        let mut batches = stream::iter(slices)
+            .map(|(start, end)| {
+                let cloud = cloud.clone();
+                async move {
+                    let bytes = cloud.history(&wib(start), &wib(end), false).await?;
+                    let batch: History = serde_json::from_slice(&bytes)
+                        .context("Riwayat ThingSpeak tidak valid.")?;
+                    if batch.feeds.len() >= 8000 {
+                        tracing::warn!(
+                            slice = %wib(start),
+                            "Backfill menyentuh batas 8.000 entri; sebagian entri hari itu mungkin terlewat"
+                        );
+                    }
+                    let rows: Vec<_> = batch.feeds.iter().filter_map(parse_feed).collect();
+                    Ok::<_, anyhow::Error>((start, rows))
+                }
+            })
+            .buffered(3);
+        while let Some((start, rows)) = batches.try_next().await? {
+            inserted += self.save(&rows, None).await?;
+            self.mark_backfilled_from(start).await?;
+        }
+        Ok(inserted)
     }
 
     pub async fn sync(&self, cloud: &ThingSpeakAdapter) -> Result<u64> {
